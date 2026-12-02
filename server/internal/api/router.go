@@ -1,0 +1,301 @@
+// Package api 实现 docs/API.md 的 HTTP 契约：路由、中间件、各端点 handler。
+//
+// 中间件顺序（外 → 内）：
+//
+//	recover → access log → 安全头 → 鉴权 → CSRF(X-XD-Request) → routes
+//
+// 所有 API 响应都带 Cache-Control: no-store；写请求必须带 X-XD-Request: 1。
+package api
+
+import (
+	"errors"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"xdrive/internal/auth"
+	"xdrive/internal/config"
+	"xdrive/internal/driver"
+)
+
+// Options 是构造 API 服务的参数。
+type Options struct {
+	Config  *config.Config
+	Driver  driver.Driver
+	Auth    *auth.Manager
+	Uploads *UploadManager
+	Logger  *log.Logger
+	Version string
+	BuildID string
+	// Now 可注入时钟（测试用）。
+	Now func() time.Time
+}
+
+// Server 持有一次进程生命周期内的全部依赖。
+type Server struct {
+	cfg     *config.Config
+	drv     driver.Driver
+	auth    *auth.Manager
+	limiter *auth.Limiter
+	uploads *UploadManager
+	log     *log.Logger
+	version string
+	buildID string
+	started time.Time
+	now     func() time.Time
+}
+
+// New 组装服务；Uploads 为 nil 时按 config 自动创建（暂存区永远在本机磁盘）。
+func New(o Options) (*Server, error) {
+	if o.Config == nil {
+		return nil, errors.New("api: 缺少配置")
+	}
+	if o.Driver == nil {
+		return nil, errors.New("api: 缺少存储驱动")
+	}
+	if o.Auth == nil {
+		return nil, errors.New("api: 缺少鉴权管理器")
+	}
+	logger := o.Logger
+	if logger == nil {
+		logger = log.New(io.Discard, "", 0)
+	}
+	now := o.Now
+	if now == nil {
+		now = time.Now
+	}
+	uploads := o.Uploads
+	if uploads == nil {
+		dir := filepath.Join(o.Config.Local.Root, ".uploads")
+		var err error
+		uploads, err = NewUploadManager(dir, o.Config.Limits.ChunkBytes, o.Config.Limits.MaxFileBytes)
+		if err != nil {
+			return nil, err
+		}
+	}
+	s := &Server{
+		cfg:     o.Config,
+		drv:     o.Driver,
+		auth:    o.Auth,
+		limiter: auth.NewLimiter(5, 5*time.Minute),
+		uploads: uploads,
+		log:     logger,
+		version: o.Version,
+		buildID: o.BuildID,
+		started: now(),
+		now:     now,
+	}
+	return s, nil
+}
+
+// Uploads 暴露上传管理器（main 用它做启动清理与定时清理）。
+func (s *Server) Uploads() *UploadManager { return s.uploads }
+
+// Handler 返回挂好中间件的 http.Handler。
+func (s *Server) Handler() http.Handler {
+	var h http.Handler = s.routes()
+	h = s.withAuth(h)
+	h = s.withCSRF(h)
+	h = s.withSecurityHeaders(h)
+	h = s.withAccessLog(h)
+	h = s.withRecover(h)
+	return h
+}
+
+func (s *Server) routes() http.Handler {
+	mux := http.NewServeMux()
+
+	// 会话
+	mux.HandleFunc("POST /api/login", s.handleLogin)
+	mux.HandleFunc("POST /api/logout", s.handleLogout)
+	mux.HandleFunc("GET /api/me", s.handleMe)
+	mux.HandleFunc("GET /api/healthz", s.handleHealthz)
+
+	// 浏览
+	mux.HandleFunc("GET /api/list", s.handleList)
+	mux.HandleFunc("GET /api/stat", s.handleStat)
+	mux.HandleFunc("GET /api/search", s.handleSearch)
+	mux.HandleFunc("GET /api/text", s.handleText)
+
+	// 变更
+	mux.HandleFunc("POST /api/mkdir", s.handleMkdir)
+	mux.HandleFunc("POST /api/rename", s.handleRename)
+	mux.HandleFunc("POST /api/move", s.handleMove)
+	mux.HandleFunc("POST /api/copy", s.handleCopy)
+	mux.HandleFunc("POST /api/delete", s.handleDelete)
+
+	// 回收站
+	mux.HandleFunc("GET /api/trash", s.handleTrashList)
+	mux.HandleFunc("POST /api/trash/restore", s.handleTrashRestore)
+	mux.HandleFunc("POST /api/trash/purge", s.handleTrashPurge)
+
+	// 下载 / 打包
+	mux.HandleFunc("GET /api/download", s.handleDownload)
+	mux.HandleFunc("POST /api/zip", s.handleZip)
+
+	// 上传（分片）
+	mux.HandleFunc("POST /api/upload/begin", s.handleUploadBegin)
+	mux.HandleFunc("PUT /api/upload/part", s.handleUploadPart)
+	mux.HandleFunc("GET /api/upload/status", s.handleUploadStatus)
+	mux.HandleFunc("POST /api/upload/finish", s.handleUploadFinish)
+	mux.HandleFunc("DELETE /api/upload", s.handleUploadCancel)
+
+	// 未匹配的 /api/* 也走契约错误体（否则 Go 默认返回 text/plain 404）。
+	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, "ENOTFOUND", "接口不存在: "+r.Method+" "+r.URL.Path, http.StatusNotFound)
+	})
+
+	return mux
+}
+
+func (s *Server) withRecover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				// 绝不把 panic 内容带给客户端，只进日志。
+				s.log.Printf("panic method=%s path=%s err=%v", r.Method, r.URL.Path, rec)
+				writeError(w, "EIO", "服务内部错误", http.StatusInternalServerError)
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// statusWriter 记录状态码与字节数，供访问日志使用；同时透传 Flush（ZIP 流式）。
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+	bytes  int64
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if w.status == 0 {
+		w.status = code
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	n, err := w.ResponseWriter.Write(b)
+	w.bytes += int64(n)
+	return n, err
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (s *Server) withAccessLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w}
+		next.ServeHTTP(sw, r)
+		if sw.status == 0 {
+			sw.status = http.StatusOK
+		}
+		// 只记路径与状态，不记 query/body/Cookie（可能含路径与凭据）。
+		s.log.Printf("access t=%s method=%s path=%s status=%d bytes=%d dur=%s ip=%s",
+			start.UTC().Format(time.RFC3339), r.Method, r.URL.Path, sw.status,
+			sw.bytes, time.Since(start).Round(time.Millisecond).String(), clientIP(r))
+	})
+}
+
+func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "SAMEORIGIN")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			h.Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) withAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/login", "/api/healthz":
+			next.ServeHTTP(w, r)
+			return
+		}
+		cookie, err := r.Cookie(auth.CookieName)
+		if err != nil || strings.TrimSpace(cookie.Value) == "" {
+			writeError(w, "EAUTH", "未登录", http.StatusUnauthorized)
+			return
+		}
+		if _, verr := s.auth.Verify(cookie.Value); verr != nil {
+			msg := "会话已过期，请重新登录"
+			if errors.Is(verr, auth.ErrInvalid) {
+				msg = "会话无效，请重新登录"
+			}
+			writeError(w, "EAUTH", msg, http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) withCSRF(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+			if strings.TrimSpace(r.Header.Get("X-XD-Request")) != "1" {
+				writeError(w, "EFORBIDDEN", "缺少 X-XD-Request: 1 头", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// cookieSecure 判断是否给会话 Cookie 加 Secure。
+// 仅当请求来自回环地址的明文 http（本地调试）时不加，其余一律加。
+func (s *Server) cookieSecure(r *http.Request) bool {
+	if r.Header.Get("X-Forwarded-Proto") == "https" || r.TLS != nil {
+		return true
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	switch host {
+	case "127.0.0.1", "localhost", "::1":
+		return false
+	}
+	return true
+}
+
+// clientIP 优先取反代头（nginx 会写 X-Real-IP），否则用连接地址。
+// 只用于登录限速，不用于鉴权。
+func clientIP(r *http.Request) string {
+	if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
+		return v
+	}
+	if v := r.Header.Get("X-Forwarded-For"); v != "" {
+		if i := strings.IndexByte(v, ','); i > 0 {
+			v = v[:i]
+		}
+		if v = strings.TrimSpace(v); v != "" {
+			return v
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}

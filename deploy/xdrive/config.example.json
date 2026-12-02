@@ -1,0 +1,59 @@
+{
+  "addr": "127.0.0.1:13002",
+  "driver": "local",
+  "local": {
+    "root": "/home/boyce/xdrive/data"
+  },
+  "s3": {
+    "endpoint": "http://127.0.0.1:18333",
+    "region": "us-east-1",
+    "bucket": "xdrive",
+    "path_style": true,
+    "access_key": "<填 SeaweedFS 或 COS 的 AccessKey>",
+    "secret_key": "<填 SeaweedFS 或 COS 的 SecretKey>"
+  },
+  "auth": {
+    "password_sha256": "<printf '%s' \"$PASS\" | sha256sum 的结果，64 位 hex>",
+    "session_secret": "<openssl rand -hex 32 的结果，32 字节随机串>",
+    "session_ttl_hours": 720
+  },
+  "limits": {
+    "max_file_bytes": 34359738368,
+    "chunk_bytes": 8388608,
+    "zip_max_entries": 20000
+  },
+  "log": {
+    "level": "info"
+  },
+  "_examples": {
+    "说明": "复制下面任意一段的 driver/s3 字段覆盖本文件顶层的 driver 与 s3 即可切换存储；凭据只写在 mf01 的 ~/.config/xdrive/config.json（600）或 systemd EnvironmentFile，绝不进仓库。",
+    "local": {
+      "driver": "local",
+      "local": {
+        "root": "/home/boyce/xdrive/data"
+      }
+    },
+    "seaweedfs": {
+      "driver": "seaweedfs",
+      "s3": {
+        "endpoint": "http://127.0.0.1:18333",
+        "region": "us-east-1",
+        "bucket": "xdrive",
+        "path_style": true,
+        "access_key": "<SeaweedFS 的 AccessKey>",
+        "secret_key": "<SeaweedFS 的 SecretKey>"
+      }
+    },
+    "cos": {
+      "driver": "cos",
+      "s3": {
+        "endpoint": "https://cos.ap-guangzhou.myqcloud.com",
+        "region": "ap-guangzhou",
+        "bucket": "examplebucket-1250000000",
+        "path_style": false,
+        "access_key": "<腾讯云 SecretId>",
+        "secret_key": "<腾讯云 SecretKey>"
+      }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "addr": "127.0.0.1:8791",
+  "driver": "local",
+  "local": {
+    "root": "../.devdata"
+  },
+  "s3": {
+    "endpoint": "http://127.0.0.1:18333",
+    "region": "us-east-1",
+    "bucket": "xdrive-dev",
+    "path_style": true,
+    "access_key": "",
+    "secret_key": ""
+  },
+  "auth": {
+    "password_sha256": "ccec47141ff82148e54c4aa15965223905e3ecc1149e81cdd579363246a62684",
+    "session_secret": "617a94827cc92265433df4211ec9da7feb4cd82f504000c4a96ff9e2d6394b78",
+    "session_ttl_hours": 720
+  },
+  "limits": {
+    "max_file_bytes": 34359738368,
+    "chunk_bytes": 8388608,
+    "zip_max_entries": 20000
+  },
+  "log": {
+    "level": "info"
+  }
+}

@@ -1,0 +1,422 @@
+/* 右键菜单与对话框：空白处 / 条目 / 回收站、重命名、新建文件夹、属性、
+ * 删除确认、同名冲突（替换 / 跳过 / 保留两者）。
+ *
+ * 菜单与对话框统一用 XUI.ui.menu / XUI.ui.dialog / XUI.ui.confirm，
+ * 不自绘、不引外部资源。
+ */
+(function (global) {
+  "use strict";
+
+  var XD = (global.XD = global.XD || {});
+  var U = XD.util;
+  var F = XD.format;
+
+  function toast(message, opts) {
+    if (global.XUI && global.XUI.ui) global.XUI.ui.toast(message, opts || {});
+  }
+
+  /* ---------------- 输入类对话框 ---------------- */
+
+  /**
+   * 通用文本输入对话框。
+   * @returns {Promise<string|null>} 取消 → null
+   */
+  function askName(opts) {
+    var o = opts || {};
+    return new Promise(function (resolve) {
+      var body = U.el("div", "xd-dialog-form");
+      if (o.hint) {
+        var hint = U.el("p", "xd-dialog-hint", o.hint);
+        body.appendChild(hint);
+      }
+      var label = U.el("label", "xui-field-label", o.label || "名称");
+      var wrap = U.el("div", "xui-input-wrap");
+      var input = U.el("input", "xui-input");
+      input.type = "text";
+      input.value = o.value || "";
+      input.placeholder = o.placeholder || "";
+      input.setAttribute("autocomplete", "off");
+      input.setAttribute("spellcheck", "false");
+      wrap.appendChild(input);
+      body.appendChild(label);
+      body.appendChild(wrap);
+
+      var error = U.el("p", "xd-dialog-error");
+      error.hidden = true;
+      body.appendChild(error);
+
+      var settled = false;
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      }
+
+      var handle = global.XUI.ui.dialog({
+        title: o.title || "重命名",
+        body: body,
+        onClose: function () { finish(null); },
+        actions: [
+          { label: "取消", variant: "ghost", onClick: function () { finish(null); } },
+          {
+            label: o.confirmLabel || "确定",
+            variant: "primary",
+            onClick: function () {
+              var value = input.value.trim();
+              var problem = o.validate ? o.validate(value) : null;
+              if (problem) {
+                error.textContent = problem;
+                error.hidden = false;
+                input.focus();
+                return false;
+              }
+              finish(value);
+              return true;
+            }
+          }
+        ]
+      });
+
+      setTimeout(function () {
+        input.focus();
+        var dot = input.value.lastIndexOf(".");
+        if (!o.selectAll && dot > 0) input.setSelectionRange(0, dot);
+        else input.select();
+      }, 30);
+
+      input.addEventListener("keydown", function (ev) {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          var btns = handle.element.querySelectorAll(".xui-dialog-foot .xui-btn");
+          if (btns.length) btns[btns.length - 1].click();
+        }
+      });
+    });
+  }
+
+  function validateName(value) {
+    if (!value) return "名称不能为空";
+    if (value === "." || value === "..") return "不能用 . 或 .. 作为名称";
+    if (value.indexOf("/") >= 0) return "名称里不能包含 /";
+    if (value.length > 255) return "名称最多 255 个字符";
+    return null;
+  }
+
+  /** 同名冲突：替换 / 跳过 / 保留两者。 */
+  function askConflict(name) {
+    return new Promise(function (resolve) {
+      var body = U.el("div", "xd-dialog-form");
+      body.appendChild(U.el("p", "xd-dialog-text", "当前目录里已经有一个叫「" + name + "」的项目。"));
+      body.appendChild(U.el("p", "xd-dialog-hint", "替换会覆盖同名文件；保留两者会自动改名（例如「" +
+        U.stripExt(name) + " (1)" + (U.ext(name) ? "." + U.ext(name) : "") + "」）。"));
+
+      var settled = false;
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        resolve(value);
+      }
+
+      global.XUI.ui.dialog({
+        title: "同名冲突",
+        body: body,
+        onClose: function () { finish("skip"); },
+        actions: [
+          { label: "跳过", variant: "ghost", onClick: function () { finish("skip"); } },
+          { label: "保留两者", variant: "default", onClick: function () { finish("keep"); } },
+          { label: "替换", variant: "primary", onClick: function () { finish("replace"); } }
+        ]
+      });
+    });
+  }
+
+  /* ---------------- 属性 ---------------- */
+
+  function propertyRows(entry) {
+    return [
+      ["名称", entry.name || U.basename(entry.path)],
+      ["位置", entry.originalDir || U.parent(entry.path || "")],
+      ["类型", F.typeName(entry)],
+      ["大小", entry.isDir ? "—" : F.sizeDetail(entry.size)],
+      ["修改时间", F.dateTime(entry.mtime)],
+      ["路径", entry.path || ""]
+    ];
+  }
+
+  function showProperties(entries) {
+    var list = (entries || []).filter(Boolean);
+    if (!list.length) return;
+    if (list.length > 1) {
+      var total = 0;
+      var dirs = 0;
+      list.forEach(function (item) {
+        if (item.isDir) dirs += 1;
+        else total += Number(item.size) || 0;
+      });
+      var body = U.el("div", "xd-props");
+      var rows = [
+        ["已选择", list.length + " 项"],
+        ["文件夹", dirs + " 项"],
+        ["文件", list.length - dirs + " 项"],
+        ["合计大小", F.sizeDetail(total)]
+      ];
+      rows.forEach(function (row) {
+        body.appendChild(propRow(row[0], row[1]));
+      });
+      global.XUI.ui.dialog({
+        title: "属性",
+        body: body,
+        actions: [{ label: "关闭", variant: "ghost" }]
+      });
+      return;
+    }
+
+    var entry = list[0];
+    var node = U.el("div", "xd-props");
+    propertyRows(entry).forEach(function (row) {
+      node.appendChild(propRow(row[0], row[1]));
+    });
+    global.XUI.ui.dialog({
+      title: "属性",
+      body: node,
+      actions: [
+        {
+          label: "复制路径",
+          variant: "ghost",
+          onClick: function () {
+            copyText(entry.path || "");
+            toast("已复制路径", { type: "success" });
+          }
+        },
+        { label: "关闭", variant: "primary" }
+      ]
+    });
+  }
+
+  function propRow(label, value) {
+    var row = U.el("div", "xd-prop-row");
+    row.appendChild(U.el("span", "xd-prop-label", label));
+    var val = U.el("span", "xd-prop-value", String(value == null ? "—" : value));
+    row.appendChild(val);
+    return row;
+  }
+
+  function copyText(text) {
+    try {
+      if (global.navigator.clipboard && global.navigator.clipboard.writeText) {
+        return global.navigator.clipboard.writeText(text).catch(function () {
+          return fallbackCopy(text);
+        });
+      }
+    } catch (err) {
+      /* 忽略 */
+    }
+    return Promise.resolve(fallbackCopy(text));
+  }
+
+  function fallbackCopy(text) {
+    try {
+      var area = global.document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.top = "-1000px";
+      global.document.body.appendChild(area);
+      area.select();
+      global.document.execCommand("copy");
+      global.document.body.removeChild(area);
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  /* ---------------- 菜单 ---------------- */
+
+  function menu(items, x, y, onClose) {
+    global.XUI.ui.menu(items, x, y, onClose);
+  }
+
+  function backgroundMenu(x, y) {
+    var state = XD.state.get();
+    var inTrash = state.view === "trash";
+    if (inTrash) {
+      menu([
+        {
+          label: "清空回收站",
+          icon: "trash",
+          danger: true,
+          disabled: !state.trash.items.length,
+          onClick: function () { XD.app.purgeTrash(null); }
+        },
+        { separator: true },
+        { label: "刷新", icon: "refresh", shortcut: "F5", onClick: function () { XD.app.refresh(); } }
+      ], x, y);
+      return;
+    }
+    menu([
+      {
+        label: "新建文件夹",
+        icon: "folderPlus",
+        shortcut: "Ctrl+Shift+N",
+        onClick: function () { XD.app.newFolder(); }
+      },
+      { label: "上传文件", icon: "upload", onClick: function () { XD.app.pickUpload(); } },
+      {
+        label: state.clipboard ? "粘贴（" + state.clipboard.count + " 项）" : "粘贴",
+        icon: "paperclip",
+        shortcut: "Ctrl+V",
+        disabled: !state.clipboard,
+        onClick: function () { XD.app.paste(); }
+      },
+      { separator: true },
+      { label: "全选", icon: "check", shortcut: "Ctrl+A", onClick: function () { XD.app.selectAll(); } },
+      { label: "刷新", icon: "refresh", shortcut: "F5", onClick: function () { XD.app.refresh(); } },
+      { separator: true },
+      {
+        label: "属性",
+        icon: "info",
+        onClick: function () {
+          var entry = {
+            name: U.basename(state.path) || "根目录",
+            path: state.path,
+            isDir: true,
+            mtime: "",
+            size: 0,
+            kind: "folder"
+          };
+          showProperties([entry]);
+        }
+      }
+    ], x, y);
+  }
+
+  function entryMenu(entries, x, y) {
+    var list = entries || [];
+    var state = XD.state.get();
+    if (!list.length) return;
+    var inTrash = state.view === "trash";
+    var single = list.length === 1 ? list[0] : null;
+    var items = [];
+
+    if (inTrash) {
+      items.push({
+        label: single ? "恢复" : "恢复所选 " + list.length + " 项",
+        icon: "restore",
+        onClick: function () { XD.app.restoreTrash(list.map(function (i) { return i.trashPath; })); }
+      });
+      items.push({
+        label: single ? "彻底删除" : "彻底删除所选 " + list.length + " 项",
+        icon: "trash",
+        danger: true,
+        onClick: function () { XD.app.purgeTrash(list.map(function (i) { return i.trashPath; })); }
+      });
+      items.push({ separator: true });
+      items.push({ label: "属性", icon: "info", onClick: function () { showProperties(list); } });
+      menu(items, x, y);
+      return;
+    }
+
+    items.push({
+      label: single && single.isDir ? "打开" : single ? "预览" : "打开所选第一项",
+      icon: single && single.isDir ? "folder" : "image",
+      shortcut: "Enter",
+      onClick: function () { XD.app.open(list[0]); }
+    });
+
+    items.push({
+      label: single ? "下载" : "下载所选 " + list.length + " 项",
+      icon: "download",
+      onClick: function () { XD.app.downloadSelection(list.map(function (i) { return i.path; })); }
+    });
+
+    items.push({
+      label: "复制下载链接",
+      icon: "globe",
+      onClick: function () {
+        XD.app.copyDownloadLinks(list.map(function (i) { return i.path; }));
+      }
+    });
+
+    items.push({ separator: true });
+    items.push({
+      label: single ? "复制" : "复制所选 " + list.length + " 项",
+      icon: "copy",
+      shortcut: "Ctrl+C",
+      onClick: function () {
+        XD.app.copyPaths(list.map(function (i) { return i.path; }), "copy");
+      }
+    });
+    items.push({
+      label: single ? "剪切" : "剪切所选 " + list.length + " 项",
+      icon: "scissors",
+      shortcut: "Ctrl+X",
+      onClick: function () {
+        XD.app.copyPaths(list.map(function (i) { return i.path; }), "cut");
+      }
+    });
+    items.push({
+      label: state.clipboard ? "粘贴到此处" : "粘贴",
+      icon: "paperclip",
+      shortcut: "Ctrl+V",
+      disabled: !state.clipboard,
+      onClick: function () {
+        if (single && single.isDir) XD.app.pasteInto(single.path);
+        else XD.app.paste();
+      }
+    });
+
+    items.push({ separator: true });
+    items.push({
+      label: "重命名",
+      icon: "edit",
+      shortcut: "F2",
+      disabled: !single,
+      onClick: function () { XD.app.rename(single); }
+    });
+    items.push({
+      label: single ? "删除" : "删除所选 " + list.length + " 项",
+      icon: "trash",
+      shortcut: "Delete",
+      danger: true,
+      onClick: function () { XD.app.deletePaths(list.map(function (i) { return i.path; })); }
+    });
+
+    items.push({ separator: true });
+    items.push({ label: "属性", icon: "info", onClick: function () { showProperties(list); } });
+
+    menu(items, x, y);
+  }
+
+  /* ---------------- 系统托盘式确认 ---------------- */
+
+  function confirmDelete(list, opts) {
+    var o = opts || {};
+    var n = list.length;
+    var first = list[0];
+    var name = n === 1 ? U.basename(first) : n + " 项";
+    var message = o.permanent
+      ? "「" + name + "」将被永久删除，无法从回收站恢复。"
+      : "「" + name + "」将被移到回收站，可以随时恢复。";
+    return new Promise(function (resolve) {
+      global.XUI.ui.confirm({
+        title: o.permanent ? "永久删除" : "删除",
+        message: message,
+        confirmLabel: o.permanent ? "永久删除" : "移到回收站",
+        danger: true
+      }).then(resolve, function () { resolve(false); });
+    });
+  }
+
+  XD.menus = {
+    askName: askName,
+    askConflict: askConflict,
+    validateName: validateName,
+    showProperties: showProperties,
+    backgroundMenu: backgroundMenu,
+    entryMenu: entryMenu,
+    confirmDelete: confirmDelete,
+    copyText: copyText,
+    toast: toast
+  };
+})(window);

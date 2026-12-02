@@ -1,0 +1,75 @@
+# deploy/ · 云匣 XDrive 落地说明
+
+三条线各自的位置，**不要混淆**：
+
+| 路径 | 归谁 | 说明 |
+|---|---|---|
+| `deploy/xiaozhai/90-netdisk.conf` | 静态站 vhost（唯一真源） | 由流水线 `rsync` 到 mf01 `~/zhai-demo/nginx/conf.d/`，随发布生效 |
+| `deploy/xiaozhai/xdrive.service` | 服务端 systemd 单元 | 由流水线装到 /etc/systemd/system/ 并 `daemon-reload` |
+| `deploy/xiaozhai/install-mf01.sh` | 一次性安装/升级脚本 | 目录、生产 config（含随机密钥）、unit、vhost，幂等 |
+| `deploy/xdrive/config.dev.json` | 本机开发配置 | local 驱动，数据根 `../.devdata`（已被 .gitignore 排除） |
+| `deploy/xdrive/config.example.json` | 生产模板 | 三段 driver 示例，**占位值，无真凭据** |
+
+## 首次安装（在 mf01 上）
+
+```bash
+# 1) 装运行环境（目录 + 生产 config + unit + vhost）
+mkdir -p ~/xdrive && cd ~/xdrive
+# 把仓库 deploy/xiaozhai/ 两个文件放到 ~/xdrive/ 旁边执行（或 git clone 后直接跑）
+bash ~/xdrive/install-mf01.sh
+# 初始密码会写到 ~/xdrive/INITIAL-PASSWORD.txt（600）
+
+# 2) 发布代码（任选其一）
+#    a. push 到 GitHub → webhook 流水线（推荐）
+#    b. 本机 pwsh tools/deploy.ps1
+```
+
+## 切存储驱动（只改 config + restart，不动代码）
+
+```bash
+sudo systemctl stop xdrive
+vim ~/.config/xdrive/config.json      # 600
+#   local →  {"driver":"local", "local":{"root":"/home/boyce/xdrive/data"}}
+#   SeaweedFS → {"driver":"s3", "s3":{"endpoint":"http://127.0.0.1:18333","region":"us-east-1",
+#                                    "bucket":"xdrive","path_style":true,"access_key":"…","secret_key":"…"}}
+#   COS →       {"driver":"s3", "s3":{"endpoint":"https://cos.ap-guangzhou.myqcloud.com","region":"ap-guangzhou",
+#                                    "bucket":"<bucket>-<appid>","path_style":false,"access_key":"…","secret_key":"…"}}
+sudo systemctl start xdrive
+curl -s 127.0.0.1:13002/api/healthz      # 看 driver 字段
+```
+
+凭据两条路（二选一，**都不进仓库**）：
+- `~/.config/xdrive/config.json`（600）
+- `~/.config/xdrive/env`（600，systemd `EnvironmentFile`）：
+  ```
+  XDRIVE_S3_ACCESS_KEY=...
+  XDRIVE_S3_SECRET_KEY=...
+  ```
+
+> `D:\xiaozhai.dev\qcloud\cred\*-cred.ps1` 是 Windows 凭据管理器的唯一入口；
+> **本仓任何脚本都不读取它**，需要时由你手工取值填到上面两处。
+
+## 自带 SeaweedFS（可选，127.0.0.1:18333）
+
+mf01 上已有 `aioj-seaweedfs`（aioj 的开发实例，别动它）。网盘要独立实例：
+
+```bash
+docker run -d --name xdrive-seaweedfs --restart unless-stopped \
+  -v /home/boyce/xdrive/seaweedfs-data:/data \
+  -p 127.0.0.1:19333:9333 -p 127.0.0.1:18080:8080 -p 127.0.0.1:18333:8333 \
+  localhost:5000/aioj/seaweedfs:3.62 \
+  server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+# s3.json 里写 accessKey/secretKey（自己生成，写进 config.json，别提交）
+```
+
+## 回滚
+
+```bash
+# 静态站
+ls -1t ~/webhook/state/backups/netdisk-web-*.tar.gz | head -1
+rm -rf /tmp/rb && mkdir -p /tmp/rb && tar -xzf <上面的包> -C /tmp/rb
+rsync -a --delete /tmp/rb/ ~/zhai-demo/nginx/html/netdisk/
+# 二进制
+ls -1t ~/webhook/state/backups/netdisk-bin-* | head -2
+install -m 755 <上一个> ~/xdrive/xdrive && sudo systemctl restart xdrive
+```

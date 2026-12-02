@@ -1,0 +1,97 @@
+# 云匣 XDrive
+
+> 个人网盘：**类 Windows 资源管理器的网页端** + 可接 **本地磁盘 / SeaweedFS / 腾讯云 COS** 的服务端。
+> 零构建纯静态前端 + 纯 stdlib Go 后端；能装进 [XShell](../XShell) 托盘当远程 PWA 用。
+
+线上：**<https://netdisk.xiaozhai.dev>**（需要登录；密码在 mf01 的 `~/xdrive/INITIAL-PASSWORD.txt`，改完请删掉）
+
+---
+
+## 它解决什么
+
+| 需求 | 落地方式 |
+|---|---|
+| 用起来像 Windows 资源管理器 | 详情列表（名称/修改时间/类型/大小）+ 缩略图网格、面包屑、前进后退、状态栏、右键菜单、F2 重命名、Delete 删到回收站 |
+| 拖进来就上传 | 从资源管理器拖**文件或文件夹**进页面，目录结构原样保留（`webkitGetAsEntry` 递归），8 MiB 分片、断点续传、并发 3 |
+| 拖一下就移动 | 拖选中项到文件夹行 / 面包屑 / 侧栏「我的云盘」→ 服务端 `move`（同驱动零拷贝，S3 用 copy+delete） |
+| 复制粘贴 | Ctrl+C/X → Ctrl+V；也支持把资源管理器里的文件 Ctrl+V 到页面直接上传 |
+| 批量下载 | 选中 N 项 → 一次请求拿到**流式 ZIP**（可取消、有进度）；XShell 里改走 `net.download` 直接落盘 |
+| 部分类型预览 | 图片（缩放/旋转）、视频/音频（Range 拖动）、PDF、文本/代码、Markdown |
+| 三后端一个接口 | `Driver`：`local`（磁盘）/ `s3`（SeaweedFS、COS 同一实现，差别只在 endpoint/region/path_style） |
+| 安全 | 会话签名 Cookie、`/api/*` 全鉴权、CSRF 头、路径逃逸拦截、ZIP 条目名防穿越、凭据只在服务器上 |
+
+## 形态
+
+```
+浏览器 / XShell(WebView2)
+   │ https://netdisk.xiaozhai.dev      （香港 nginx → frps → mf01 zhai-demo-router）
+   ├─ /       静态站（纯 HTML/CSS/JS，零构建，发布到 ~/zhai-demo/nginx/html/netdisk/）
+   └─ /api/   → 127.0.0.1:13002（xdrive.service，Go 单二进制）
+                     └─ Driver: local | s3(SeaweedFS) | s3(COS)
+```
+
+- **发布**：`git push` main → webhook 流水线（`xiaozhai-dev/webhook: projects/netdisk.sh`）→ 门禁（check-web + go vet + go test）→ 交叉编译 → 注入 build-id → rsync + systemctl restart → 公网自校验。
+- **手工兜底**：`pwsh tools/deploy.ps1`。
+- 详细决策见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，接口契约见 [docs/API.md](docs/API.md)。
+
+## 快速开始（本机）
+
+```powershell
+# 后端（local 驱动，示例数据，127.0.0.1:8791）
+go -C server run ./cmd/xdrive -config ../deploy/xdrive/config.dev.json -seed
+
+# 前端（另开一个终端，http://127.0.0.1:8787/）
+pwsh tools/serve.ps1
+```
+
+或者一条命令：`pwsh tools/dev.ps1`（起后端 + 静态站，自动 seed）。
+
+首次跑没有配置时，后端会提示生成密码哈希：
+
+```powershell
+$p = '你的密码'; ( [BitConverter]::ToString( [Security.Cryptography.SHA256]::Create().ComputeHash(
+      [Text.Encoding]::UTF8.GetBytes($p) ) ) -replace '-','' ).ToLower()
+# 把结果填进 deploy/xdrive/config.dev.json 的 auth.password_sha256
+```
+
+## 登录与配置
+
+生产配置在 mf01：`~/.config/xdrive/config.json`（600）。三个驱动只改这一段：
+
+```jsonc
+// 本地磁盘
+{ "driver": "local", "local": { "root": "/home/boyce/xdrive/data" } }
+
+// SeaweedFS（path-style S3 网关）
+{ "driver": "s3", "s3": { "endpoint": "http://127.0.0.1:18333", "region": "us-east-1",
+  "bucket": "xdrive", "path_style": true, "access_key": "…", "secret_key": "…" } }
+
+// 腾讯云 COS（S3 兼容口，virtual-host 风格）
+{ "driver": "s3", "s3": { "endpoint": "https://cos.ap-guangzhou.myqcloud.com", "region": "ap-guangzhou",
+  "bucket": "<bucket>-<appid>", "path_style": false, "access_key": "…", "secret_key": "…" } }
+```
+
+改完 `sudo systemctl restart xdrive`，`curl -s 127.0.0.1:13002/api/healthz` 看 `driver` 字段。
+凭据不要进仓库（`deploy/xdrive/config.example.json` 只有占位）。
+
+## 目录
+
+```text
+server/          Go 服务端（纯 stdlib；cmd/xdrive + internal/{api,auth,config,driver,model,pathutil}）
+web/             纯静态前端（index.html + js/*.js + css/app.css + vendor/xui + sw.js + manifest）
+docs/            架构决策 / API 契约 / XShell 本机应用协议
+deploy/          mf01 vhost、systemd unit、安装脚本、配置模板
+tools/           本地服务、门禁、mock API、部署兜底
+```
+
+## 在 XShell 里装
+
+浏览器打开线上地址 → 地址栏「安装」；或在 XShell 托盘面板「安装应用」填 `https://netdisk.xiaozhai.dev/`，
+批准 `net.download` / `fs.dir.request` / `notify` 三项权限。壳内批量下载会走 `net.download` 落盘。
+
+> 为什么网盘不是 XShell 插件：见 [docs/ARCHITECTURE.md §1](docs/ARCHITECTURE.md)。
+> 本机服务的「无端口」方案（`https://<app>.localhost` 自定义协议）见 [docs/XSHELL-LOCAL-APP.md](docs/XSHELL-LOCAL-APP.md)。
+
+## License
+
+MIT

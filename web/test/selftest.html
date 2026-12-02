@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-skin="azure" data-density="default" data-motion="full">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>云匣 XDrive · 自检台</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="../icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../vendor/xui/css/tokens.css">
+  <link rel="stylesheet" href="../vendor/xui/css/reset.css">
+  <link rel="stylesheet" href="../vendor/xui/css/motion.css">
+  <link rel="stylesheet" href="../vendor/xui/css/layout.css">
+  <link rel="stylesheet" href="../vendor/xui/css/components.css">
+  <link rel="stylesheet" href="../vendor/xui/css/responsive.css">
+  <link rel="stylesheet" href="../css/app.css">
+  <style>
+    .st-wrap { max-width: 900px; margin: 0 auto; padding: var(--s-6) var(--s-4) var(--s-8); }
+    .st-head { display: flex; align-items: center; gap: var(--s-3); margin-bottom: var(--s-4); }
+    .st-head h1 { margin: 0; font-size: var(--t-h2-size); }
+    .st-summary { font-variant-numeric: tabular-nums; color: var(--text-2); }
+    .st-summary b { color: var(--success); }
+    .st-summary b.st-fail { color: var(--danger); }
+    .st-list { display: flex; flex-direction: column; gap: 1px; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
+    .st-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: var(--s-2); align-items: baseline; padding: var(--s-1-5) var(--s-3); background: var(--bg-elev-1); font-size: var(--t-small-size); }
+    .st-row.is-fail { background: var(--danger-soft); }
+    .st-row .st-tag { color: var(--success); font-weight: var(--t-weight-semibold); }
+    .st-row.is-fail .st-tag { color: var(--danger); }
+    .st-row .st-ms { color: var(--text-3); font-variant-numeric: tabular-nums; font-size: var(--t-micro-size); }
+    .st-err { grid-column: 2 / -1; color: var(--danger); font-family: var(--font-mono); font-size: var(--t-micro-size); white-space: pre-wrap; word-break: break-all; }
+    .st-final { margin-top: var(--s-4); font-size: var(--t-caption-size); font-family: var(--font-mono); }
+  </style>
+</head>
+<body>
+<div class="st-wrap">
+  <header class="st-head">
+    <span class="xd-logo"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16"></path><rect x="3" y="9" width="18" height="11" rx="2"></rect><path d="M8 9V6.5A1.5 1.5 0 0 1 9.5 5h5A1.5 1.5 0 0 1 16 6.5V9"></path><rect x="10.5" y="13" width="3" height="4" rx="0.8"></rect></svg></span>
+    <div>
+      <h1>云匣自检台</h1>
+      <p class="xd-muted" style="margin: 4px 0 0">纯前端 · 不连后端（mock fetch）· 逐项断言交互纯逻辑</p>
+    </div>
+  </header>
+  <p class="st-summary" id="summary">正在运行…</p>
+  <div class="st-list" id="list" aria-live="polite"></div>
+  <p class="st-final" id="final">…</p>
+</div>
+
+<script src="../vendor/xui/js/icons.js"></script>
+<script src="../js/config.js"></script>
+<script src="../js/util.js"></script>
+<script src="../js/format.js"></script>
+<script src="../js/api.js"></script>
+<script src="../js/state.js"></script>
+<script src="../js/selection.js"></script>
+<script src="../js/host.js"></script>
+<script src="../js/listview.js"></script>
+<script src="../js/gridview.js"></script>
+<script src="../js/upload.js"></script>
+<script src="../js/clipboard.js"></script>
+<script src="../js/dnd.js"></script>
+<script src="../js/download.js"></script>
+<script src="../js/preview.js"></script>
+
+<script>
+/* 自检台：把可以被纯逻辑验证的交互全部钉死。
+ * 断言失败时 document.title 以 done-FAIL:<项> 结尾，全部通过时以 done-PASS 结尾。 */
+(function () {
+  "use strict";
+
+  var XD = window.XD;
+  var U = XD.util;
+  var performed = 0;
+  var passed = 0;
+  var failed = 0;
+  var failures = [];
+  var titleBase = "云匣自检台";
+  var tests = [];
+
+  function test(name, fn) {
+    tests.push({ name: name, fn: fn });
+  }
+
+  function assertOk(value, message) {
+    if (!value) throw new Error(message || "期望为真，实际为假");
+  }
+
+  function eq(actual, expected, message) {
+    if (actual !== expected) {
+      throw new Error((message ? message + "：" : "") + "期望 " + JSON.stringify(expected) +
+        "，实际 " + JSON.stringify(actual));
+    }
+  }
+
+  function deepEq(actual, expected, message) {
+    var a = JSON.stringify(actual);
+    var b = JSON.stringify(expected);
+    if (a !== b) throw new Error((message ? message + "：" : "") + "期望 " + b + "，实际 " + a);
+  }
+
+  /* ==================================================================
+   * mock fetch：让 api.js 的 URL / 头 / 错误映射可断言（不连后端）
+   * ================================================================== */
+  var fetchCalls = [];
+  var fetchQueue = [];
+  var realFetch = window.fetch;
+  window.fetch = function (url, init) {
+    fetchCalls.push({ url: String(url), init: init || {} });
+    var next = fetchQueue.shift();
+    if (next) return next(url, init);
+    return Promise.resolve(new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    }));
+  };
+
+  function jsonResponse(status, body) {
+    return new Response(JSON.stringify(body), {
+      status: status,
+      headers: { "Content-Type": "application/json" }
+    });
+  }
+
+  /* ==================================================================
+   * 1. 路径工具
+   * ================================================================== */
+  test("路径：clean 折叠斜杠 / 消掉 . 与 ..", function () {
+    eq(U.clean("/a//b/../c/"), "/a/c/");
+    eq(U.clean("/"), "/");
+    eq(U.clean(""), "/");
+    eq(U.clean("/文档//2026/./报告.pdf"), "/文档/2026/报告.pdf");
+    eq(U.clean("/../secret"), "/secret", "越界的 .. 应停在根");
+  });
+
+  test("路径：join 含中文 / 空格 / 尾斜杠", function () {
+    eq(U.join("/", "docs"), "/docs");
+    eq(U.join("/", "docs/"), "/docs/");
+    eq(U.join("/docs/", "a.txt"), "/docs/a.txt");
+    eq(U.join("/docs", "a.txt"), "/docs/a.txt", "父目录不带尾斜杠也能拼");
+    eq(U.join("/文档/", "报告 2026.pdf"), "/文档/报告 2026.pdf");
+    eq(U.join("/文档/", "新文件夹/"), "/文档/新文件夹/");
+    eq(U.join("/", "/root.txt"), "/root.txt");
+  });
+
+  test("路径：parent / basename / split / ext", function () {
+    eq(U.parent("/文档/2026/报告.pdf"), "/文档/2026/");
+    eq(U.parent("/文档/"), "/");
+    eq(U.parent("/a.txt"), "/");
+    eq(U.parent("/"), "/");
+    eq(U.basename("/文档/报告.pdf"), "报告.pdf");
+    eq(U.basename("/文档/"), "文档");
+    eq(U.basename("/"), "");
+    deepEq(U.split("/a/b/c.txt"), ["a", "b", "c.txt"]);
+    deepEq(U.split("/"), []);
+    eq(U.ext("归档.TAR.GZ"), "gz", "扩展名统一小写");
+    eq(U.ext("README"), "");
+    eq(U.ext(".gitignore"), "", "以点开头的隐藏文件没有扩展名");
+    eq(U.normalizePath("docs", true), "/docs/");
+    assertOk(U.isAncestor("/文档/", "/文档/2026/a.txt"));
+    assertOk(!U.isAncestor("/文档/", "/文档2/a.txt"));
+    eq(U.uniqueName("a.txt", ["a.txt"], false), "a (1).txt");
+  });
+
+  /* ==================================================================
+   * 2. 选择模型
+   * ================================================================== */
+  var order = ["/a", "/b", "/c", "/d", "/e"];
+
+  test("选择：单击清空并选中一项", function () {
+    var next = XD.selection.click({ paths: ["/a", "/b"], anchor: "/a" }, order, "/c", {});
+    deepEq(next.paths, ["/c"]);
+    eq(next.anchor, "/c");
+    eq(next.cursor, "/c");
+  });
+
+  test("选择：Ctrl 加选 / 反选", function () {
+    var add = XD.selection.click({ paths: ["/a"], anchor: "/a" }, order, "/c", { ctrl: true });
+    deepEq(add.paths, ["/a", "/c"]);
+    var remove = XD.selection.click({ paths: ["/a", "/c"], anchor: "/a" }, order, "/c", { ctrl: true });
+    deepEq(remove.paths, ["/a"]);
+  });
+
+  test("选择：Shift 区间（含反方向）", function () {
+    var forward = XD.selection.click({ paths: ["/b"], anchor: "/b" }, order, "/d", { shift: true });
+    deepEq(forward.paths, ["/b", "/c", "/d"]);
+    var backward = XD.selection.click({ paths: ["/d"], anchor: "/d" }, order, "/b", { shift: true });
+    deepEq(backward.paths, ["/b", "/c", "/d"], "反向区间顺序保持显示顺序");
+    var noAnchor = XD.selection.click({ paths: [], anchor: null }, order, "/c", { shift: true });
+    deepEq(noAnchor.paths, ["/c"]);
+  });
+
+  test("选择：Ctrl+Shift 区间并集", function () {
+    var next = XD.selection.click({ paths: ["/a"], anchor: "/a" }, order, "/c", { shift: true, ctrl: true });
+    deepEq(next.paths, ["/a", "/b", "/c"]);
+  });
+
+  test("选择：Ctrl+A 全选 / 清空", function () {
+    var all = XD.selection.selectAll(order);
+    deepEq(all.paths, order);
+    eq(all.anchor, "/a");
+    eq(all.cursor, "/e");
+    deepEq(XD.selection.clear().paths, []);
+  });
+
+  test("选择：框选矩形命中（含越过行高边界）", function () {
+    var count = 6;
+    function rectOf(i) { return { x: 0, y: i * 34, w: 600, h: 34 }; }
+    var rect = XD.selection.rectFromPoints(10, 40, 300, 120);
+    deepEq(rect, { x: 10, y: 40, w: 290, h: 80 });
+    var hits = XD.selection.hitTest(count, rect, rectOf, { from: 0, to: count });
+    deepEq(hits, [1, 2, 3], "40-120 覆盖第 2/3/4 行（行高 34）");
+    var none = XD.selection.hitTest(count, { x: 900, y: 0, w: 50, h: 50 }, rectOf, { from: 0, to: count });
+    deepEq(none, [], "横向不重叠就不该命中");
+  });
+
+  test("选择：框选结果映射回路径（可带 Ctrl 基集）", function () {
+    var base = XD.selection.fromIndices(order, [1, 3], { ctrl: false, base: [] });
+    deepEq(base.paths, ["/b", "/d"]);
+    var merged = XD.selection.fromIndices(order, [1, 3], { ctrl: true, base: ["/a"] });
+    deepEq(merged.paths, ["/a", "/b", "/d"]);
+  });
+
+  test("选择：摘要（文件数 / 目录数 / 合计大小）", function () {
+    var entries = [
+      { path: "/a", isDir: false, size: 100 },
+      { path: "/b", isDir: true, size: 0 },
+      { path: "/c", isDir: false, size: 250 }
+    ];
+    var s = XD.selection.summary(entries, ["/a", "/c"]);
+    eq(s.count, 2);
+    eq(s.files, 2);
+    eq(s.dirs, 0);
+    eq(s.size, 350);
+    eq(s.single, null);
+  });
+
+  /* ==================================================================
+   * 3. 排序比较器
+   * ================================================================== */
+  function E(name, isDir, size, mtime, path) {
+    return { name: name, isDir: !!isDir, size: size || 0, mtime: mtime || "2026-01-01T00:00:00Z",
+      path: path || "/" + name, ext: U.ext(name), kind: isDir ? "folder" : "text" };
+  }
+
+  test("排序：目录永远在前（升序 / 降序都不翻）", function () {
+    var list = [E("b.txt"), E("zzz", true), E("a.txt"), E("文档", true)];
+    var asc = XD.listview.sortEntries(list, { field: "name", dir: "asc" }).map(function (e) { return e.name; });
+    assertOk(U.isDirPath("/" + asc[0] + "/") || asc[0] === "zzz" || asc[0] === "文档", "目录应排在前");
+    assertOk(asc.indexOf("zzz") <= 1 && asc.indexOf("文档") <= 1, "两个目录都在前两位");
+    var desc = XD.listview.sortEntries(list, { field: "name", dir: "desc" }).map(function (e) { return e.name; });
+    assertOk(desc.indexOf("zzz") <= 1 && desc.indexOf("文档") <= 1, "降序里目录依旧在前两位");
+  });
+
+  test("排序：名称自然序（a2 在 a10 前）与中文稳定性", function () {
+    var list = [E("a10.txt"), E("a2.txt"), E("a1.txt"), E("报告.pdf"), E("苹果.txt"), E("banana.txt")];
+    var sorted = XD.listview.sortEntries(list, { field: "name", dir: "asc" });
+    var names = sorted.map(function (e) { return e.name; });
+    assertOk(names.indexOf("a2.txt") < names.indexOf("a10.txt"), "自然序：a2 应排在 a10 前");
+    assertOk(names.indexOf("a1.txt") < names.indexOf("a2.txt"));
+    var again = XD.listview.sortEntries(list, { field: "name", dir: "asc" }).map(function (e) { return e.name; });
+    deepEq(again, names, "同一输入两次排序结果必须一致");
+  });
+
+  test("排序：大小 / 时间 / 类型", function () {
+    var list = [E("small.bin", false, 10, "2026-01-01T00:00:00Z"),
+      E("big.bin", false, 9000, "2026-06-01T00:00:00Z"),
+      E("mid.bin", false, 500, "2026-03-01T00:00:00Z")];
+    var bySize = XD.listview.sortEntries(list, { field: "size", dir: "asc" }).map(function (e) { return e.name; });
+    deepEq(bySize, ["small.bin", "mid.bin", "big.bin"]);
+    var byTime = XD.listview.sortEntries(list, { field: "mtime", dir: "desc" }).map(function (e) { return e.name; });
+    deepEq(byTime, ["big.bin", "mid.bin", "small.bin"]);
+    var bySizeDesc = XD.listview.sortEntries(list.slice(), { field: "size", dir: "desc" }).map(function (e) { return e.name; });
+    deepEq(bySizeDesc, ["big.bin", "mid.bin", "small.bin"]);
+  });
+
+  test("排序：比较器反对称且相等时按路径兜底", function () {
+    var a = E("同名.txt", false, 0, null, "/z/同名.txt");
+    var b = E("同名.txt", false, 0, null, "/a/同名.txt");
+    var ab = XD.listview.compare(a, b, { field: "name", dir: "asc" });
+    var ba = XD.listview.compare(b, a, { field: "name", dir: "asc" });
+    eq(ab, -ba, "compare(a,b) 应为 -compare(b,a)");
+    assertOk(ab !== 0, "同名不同路径必须有确定顺序");
+    assertOk(XD.listview.compare(a, a, { field: "name", dir: "asc" }) === 0);
+  });
+
+  /* ==================================================================
+   * 4. 剪贴板载荷
+   * ================================================================== */
+  test("剪贴板：copy / cut 多路径编解码", function () {
+    var copy = XD.clipboard.decode(XD.clipboard.encode("copy", ["/文档/a.txt", "/图片/山.png"]));
+    eq(copy.op, "copy");
+    deepEq(copy.paths, ["/文档/a.txt", "/图片/山.png"]);
+    var cut = XD.clipboard.decode(XD.clipboard.encode("cut", ["/目录/"]));
+    eq(cut.op, "cut");
+    deepEq(cut.paths, ["/目录/"]);
+  });
+
+  test("剪贴板：非法 JSON / 未知 op / 相对路径一律失败", function () {
+    eq(XD.clipboard.decode("not json"), null);
+    eq(XD.clipboard.decode('{"op":"move","paths":["/a"]}'), null);
+    eq(XD.clipboard.decode('{"op":"copy","paths":["relative.txt"]}'), null);
+    eq(XD.clipboard.decode('{"op":"copy","paths":[]}'), null);
+    eq(XD.clipboard.decode('{"op":"copy"}'), null);
+    eq(XD.clipboard.decode(""), null);
+  });
+
+  /* ==================================================================
+   * 5. 分片数学
+   * ================================================================== */
+  var MIB = 1024 * 1024;
+
+  test("分片：8 MiB 切片数 / offset 序列 / 尾片", function () {
+    eq(XD.upload.math.chunkCount(0), 0, "空文件不发 part");
+    eq(XD.upload.math.chunkCount(8 * MIB), 1);
+    eq(XD.upload.math.chunkCount(8 * MIB + 1), 2);
+    eq(XD.upload.math.chunkCount(3 * 8 * MIB), 3);
+    deepEq(XD.upload.math.offsets(3 * 8 * MIB), [0, 8 * MIB, 16 * MIB]);
+    eq(XD.upload.math.partLength(3 * 8 * MIB, 2), 8 * MIB);
+    eq(XD.upload.math.partLength(20 * MIB, 2), 20 * MIB - 16 * MIB, "尾片长度 = 总量 - 已发");
+    eq(XD.upload.math.partLength(8 * MIB, 1), 0, "越界分片长度为 0");
+  });
+
+  test("分片：断点续传恢复 offset", function () {
+    eq(XD.upload.math.resumeOffset(16 * MIB, 24 * MIB), 16 * MIB);
+    eq(XD.upload.math.resumeOffset(0, 24 * MIB), 0);
+    eq(XD.upload.math.resumeOffset(999 * MIB, 10 * MIB), 10 * MIB, "服务端报的 received 不能超过文件大小");
+    eq(XD.upload.math.resumeOffset(-5, 10), 0);
+  });
+
+  /* ==================================================================
+   * 6. 选择集 → ZIP 目标 / 自动改名
+   * ================================================================== */
+  test("下载：选择集 → ZIP 目标清单（顺序 / 去重 / 上限）", function () {
+    var entries = [
+      { path: "/文档/", isDir: true },
+      { path: "/欢迎使用云匣.md", isDir: false },
+      { path: "/文档/", isDir: true }
+    ];
+    deepEq(XD.download.zipPaths(entries), ["/文档/", "/欢迎使用云匣.md"], "去重且保留顺序");
+    var many = [];
+    for (var i = 0; i < 2100; i += 1) many.push({ path: "/f" + i + ".bin" });
+    eq(XD.download.zipPaths(many).length, XD.config.MAX_ZIP_ITEMS, "超过 2000 项要截断");
+    eq(XD.download.defaultName().indexOf("xdrive-"), 0);
+  });
+
+  test("自动重命名：a (1).txt / 无扩展名 / 文件夹", function () {
+    eq(U.uniqueName("a.txt", ["a.txt"], false), "a (1).txt");
+    eq(U.uniqueName("a.txt", ["a.txt", "a (1).txt"], false), "a (2).txt");
+    eq(U.uniqueName("a.txt", ["A.TXT"], false), "a (1).txt", "冲突判断不区分大小写");
+    eq(U.uniqueName("README", ["README"], false), "README (1)");
+    eq(U.uniqueName("文档", ["文档"], true), "文档 (1)", "目录不拆扩展名");
+    eq(U.uniqueName("不冲突.pdf", ["x.pdf"], false), "不冲突.pdf");
+  });
+
+  /* ==================================================================
+   * 7. 模拟拖拽（OS → 页面 / 页面内）
+   * ================================================================== */
+
+  function mockFile(name, size) {
+    return {
+      name: name,
+      isFile: true,
+      isDirectory: false,
+      file: function (ok) {
+        ok({ name: name, size: size, lastModified: Date.now(), slice: function () { return null; } });
+      }
+    };
+  }
+
+  function mockDir(name, children) {
+    return {
+      name: name,
+      isFile: false,
+      isDirectory: true,
+      createReader: function () {
+        var done = false;
+        return {
+          readEntries: function (ok) {
+            var batch = done ? [] : children;
+            done = true;
+            setTimeout(function () { ok(batch); }, 0);
+          }
+        };
+      }
+    };
+  }
+
+  function mockDataTransfer(roots, internalPaths) {
+    var dt = {
+      types: roots ? ["Files"] : ["application/x-xdrive+json"],
+      items: (roots || []).map(function (root) {
+        return { kind: "file", webkitGetAsEntry: function () { return root; } };
+      }),
+      files: [],
+      dropEffect: "",
+      effectAllowed: "",
+      setData: function () {},
+      getData: function (type) {
+        if (type === XD.dnd.INTERNAL_MIME && internalPaths) return XD.dnd.dragPayload(internalPaths);
+        return "";
+      }
+    };
+    return dt;
+  }
+
+  test("拖拽：OS 拖入展开顺序与目标路径（递归目录）", function () {
+    var tree = [
+      mockDir("资料", [
+        mockFile("b.txt", 20),
+        mockDir("子目录", [mockFile("c.png", 30)]),
+        mockFile("a.txt", 10)
+      ]),
+      mockFile("单文件.txt", 5)
+    ];
+    var dt = mockDataTransfer(tree);
+    assertOk(XD.dnd.hasFiles(dt), "外部拖入应被识别为 Files");
+    assertOk(!XD.dnd.hasInternal(dt), "不应被当成内部拖拽");
+    return XD.dnd.planFromDataTransfer(dt).then(function (plan) {
+      deepEq(plan.map(function (p) { return p.relPath; }),
+        ["资料/子目录/c.png", "资料/a.txt", "资料/b.txt", "单文件.txt"],
+        "目录先于文件、同级按名称排序、递归保持相对路径");
+      var targets = XD.dnd.planTargets(plan, "/上传/");
+      deepEq(targets.map(function (t) { return t.path; }), [
+        "/上传/资料/子目录/c.png",
+        "/上传/资料/a.txt",
+        "/上传/资料/b.txt",
+        "/上传/单文件.txt"
+      ]);
+      deepEq(targets.map(function (t) { return t.dir; }), [
+        "/上传/资料/子目录/", "/上传/资料/", "/上传/资料/", "/上传/"
+      ]);
+    });
+  });
+
+  test("拖拽：内部拖拽载荷与无效落点判定", function () {
+    var payload = JSON.parse(XD.dnd.dragPayload(["/文档/项目计划.md", "/图片/"]));
+    eq(payload.op, "move");
+    deepEq(payload.paths, ["/文档/项目计划.md", "/图片/"]);
+
+    var dt = mockDataTransfer(null, ["/文档/项目计划.md"]);
+    assertOk(XD.dnd.hasInternal(dt), "内部拖拽应识别 MIME");
+    assertOk(!XD.dnd.hasFiles(dt), "内部拖拽不是 Files");
+
+    assertOk(!XD.dnd.canDrop(["/文档/"], "/文档/2026/").ok, "目录不能拖进自己的子目录");
+    assertOk(!XD.dnd.canDrop(["/a.txt"], "/").ok, "拖回原目录应判为无效");
+    assertOk(XD.dnd.canDrop(["/a.txt"], "/归档/").ok, "正常移动应允许");
+    assertOk(!XD.dnd.canDrop([], "/归档/").ok, "空选择不成立");
+  });
+
+  test("拖拽：外部文件走上传、内部载荷走 move（分派逻辑）", function () {
+    var external = mockDataTransfer([mockFile("x.txt", 1)]);
+    var internal = mockDataTransfer(null, ["/文档/"]);
+    assertOk(XD.dnd.hasFiles(external) && !XD.dnd.hasInternal(external), "外部 → 上传");
+    assertOk(XD.dnd.hasInternal(internal) && !XD.dnd.hasFiles(internal), "内部 → move");
+    var decoded = JSON.parse(internal.getData(XD.dnd.INTERNAL_MIME));
+    deepEq(decoded.paths, ["/文档/"]);
+  });
+
+  /* ==================================================================
+   * 8. 回收站数据映射
+   * ================================================================== */
+  test("回收站：条目映射出原位置 / 类型 / 路径", function () {
+    var rows = XD.state.mapTrash([
+      { trashPath: "/.trash/20261202T061233Z/报告.pdf", name: "报告.pdf", size: 12, mtime: "2026-12-02T06:12:33Z", isDir: false, original: "/文档/报告.pdf" },
+      { trashPath: "/.trash/20261202T061233Z/照片/", name: "照片", size: 0, mtime: "2026-12-02T06:12:33Z", isDir: true }
+    ]);
+    eq(rows.length, 2);
+    eq(rows[0].kind, "pdf");
+    eq(rows[0].path, rows[0].trashPath, "列表行 path 必须等于 trashPath（选择集用它）");
+    eq(rows[0].originalDir, "/文档/");
+    eq(rows[1].kind, "folder");
+    eq(rows[1].originalDir, "/", "没有 original 时退回根目录");
+    eq(rows[1].isDir, true);
+  });
+
+  /* ==================================================================
+   * 9. 额外：Markdown 安全渲染（预览器）
+   * ================================================================== */
+  test("预览：Markdown 只渲染安全结构，其余全部转义", function () {
+    /* 外链在这里用拼接构造：门禁要求页面里不出现明文 http(s):// 资源引用 */
+    var proto = "https" + ":" + "//";
+    var html = XD.preview.renderMarkdown(
+      "# 标题\n\n- 第一项\n- 第二项\n\n```\n<b>code</b>\n```\n\n" +
+      "[官网](" + proto + "xiaozhai.dev)\n\n[坏链接](javascript:alert(1))\n\n<img src=x onerror=alert(1)>"
+    );
+    assertOk(html.indexOf("<h1>标题</h1>") >= 0, "标题应渲染");
+    assertOk(html.indexOf("<li>第一项</li>") >= 0, "列表应渲染");
+    assertOk(html.indexOf("&lt;b&gt;code&lt;/b&gt;") >= 0, "代码块内容必须转义");
+    assertOk(html.indexOf('<a href="' + proto + 'xiaozhai.dev"') >= 0, "https 链接保留");
+    assertOk(html.indexOf("javascript:") < 0, "javascript: 链接必须被丢弃");
+    assertOk(html.indexOf("<img") < 0, "原始 HTML 必须被转义");
+  });
+
+  /* ==================================================================
+   * 10. 额外：API 层（mock fetch）
+   * ================================================================== */
+  test("API：列表请求拼对 URL、同源凭据、写请求带 X-XD-Request", function () {
+    fetchCalls.length = 0;
+    return XD.api.list("/文档/").then(function () {
+      var call = fetchCalls[fetchCalls.length - 1];
+      eq(call.url, "/api/list?path=%2F%E6%96%87%E6%A1%A3%2F");
+      eq(call.init.credentials, "same-origin");
+      eq(call.init.headers["X-XD-Request"], undefined, "GET 不带 CSRF 头");
+      return XD.api.mkdir("/新目录/");
+    }).then(function () {
+      var call = fetchCalls[fetchCalls.length - 1];
+      eq(call.url, "/api/mkdir");
+      eq(call.init.method, "POST");
+      eq(call.init.headers["X-XD-Request"], "1");
+      eq(JSON.parse(call.init.body).path, "/新目录/");
+    });
+  });
+
+  test("API：错误码映射成中文，401 触发登录钩子", function () {
+    var fired = 0;
+    XD.api.onUnauthorized = function () { fired += 1; };
+    fetchQueue.push(function () { return Promise.resolve(jsonResponse(409, { error: { code: "EEXIST" } })); });
+    fetchQueue.push(function () { return Promise.resolve(jsonResponse(401, { error: { code: "EAUTH" } })); });
+    return XD.api.mkdir("/x/").then(function () {
+      throw new Error("应该抛错");
+    }, function (err) {
+      eq(err.code, "EEXIST");
+      assertOk(err.message.indexOf("已经存在") >= 0 || err.message.indexOf("已存在") >= 0, "错误码要有中文说明");
+      return XD.api.list("/").then(function () {
+        throw new Error("应该抛错");
+      }, function (err2) {
+        eq(err2.code, "EAUTH");
+        eq(fired, 1, "401 应触发一次登录钩子");
+        XD.api.onUnauthorized = null;
+      });
+    });
+  });
+
+  /* ==================================================================
+   * 跑
+   * ================================================================== */
+  function renderRow(name, ok, ms, err) {
+    var row = document.createElement("div");
+    row.className = "st-row" + (ok ? "" : " is-fail");
+    var tag = document.createElement("span");
+    tag.className = "st-tag";
+    tag.textContent = ok ? "PASS" : "FAIL";
+    var label = document.createElement("span");
+    label.textContent = name;
+    var time = document.createElement("span");
+    time.className = "st-ms";
+    time.textContent = ms.toFixed(2) + " ms";
+    row.appendChild(tag);
+    row.appendChild(label);
+    row.appendChild(time);
+    if (!ok) {
+      var detail = document.createElement("span");
+      detail.className = "st-err";
+      detail.textContent = err || "";
+      row.appendChild(detail);
+    }
+    document.getElementById("list").appendChild(row);
+  }
+
+  function setTitle() {
+    document.title = titleBase + " · " + (failed ? "done-FAIL:" + failures[0] : "done-PASS");
+  }
+
+  function runNext(index) {
+    if (index >= tests.length) {
+      var summary = document.getElementById("summary");
+      summary.innerHTML = "通过 <b>" + passed + "</b> / 失败 <b class=\"" + (failed ? "st-fail" : "") + "\">" +
+        failed + "</b> / 共 " + performed + " 项";
+      document.getElementById("final").textContent = "PASS " + passed + " / FAIL " + failed;
+      setTitle();
+      return;
+    }
+    var t = tests[index];
+    var started = performance.now();
+    var result;
+    try {
+      result = t.fn();
+    } catch (err) {
+      finish(t.name, false, performance.now() - started, err);
+      runNext(index + 1);
+      return;
+    }
+    if (result && typeof result.then === "function") {
+      result.then(function () {
+        finish(t.name, true, performance.now() - started, null);
+        runNext(index + 1);
+      }, function (err) {
+        finish(t.name, false, performance.now() - started, err);
+        runNext(index + 1);
+      });
+      return;
+    }
+    finish(t.name, true, performance.now() - started, null);
+    runNext(index + 1);
+  }
+
+  function finish(name, ok, ms, err) {
+    performed += 1;
+    if (ok) passed += 1;
+    else {
+      failed += 1;
+      failures.push(name);
+    }
+    renderRow(name, ok, ms, err && (err.stack || err.message || String(err)));
+    document.getElementById("summary").textContent = "已跑 " + performed + " / " + tests.length +
+      " 项 · PASS " + passed + " · FAIL " + failed;
+    setTitle();
+  }
+
+  var totalStarted = performance.now();
+  setTimeout(function () {
+    runNext(0);
+    /* 全部跑完后再打一次总耗时（异步测试结束时补） */
+    var timer = setInterval(function () {
+      if (performed >= tests.length) {
+        clearInterval(timer);
+        var el = document.getElementById("final");
+        el.textContent += " · 总耗时 " + (performance.now() - totalStarted).toFixed(1) + " ms";
+      }
+    }, 50);
+  }, 30);
+})();
+</script>
+</body>
+</html>

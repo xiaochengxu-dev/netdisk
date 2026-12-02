@@ -1,0 +1,46 @@
+[Unit]
+Description=云匣 XDrive API (netdisk.xiaozhai.dev)
+Documentation=https://netdisk.xiaozhai.dev
+After=network-online.target docker.service
+Wants=network-online.target
+# 只绑回环：公网入口只能经 mf01 的 zhai-demo-router（nginx）转进来
+# 若改了端口，记得同步 90-netdisk.conf 的 proxy_pass
+
+[Service]
+Type=simple
+User=boyce
+Group=boyce
+WorkingDirectory=/home/boyce/xdrive
+Environment=GOMAXPROCS=2
+# 可选：600，放 S3/COS 凭据等敏感覆盖项（XDRIVE_*），不进仓库
+EnvironmentFile=-/home/boyce/.config/xdrive/env
+ExecStart=/home/boyce/xdrive/xdrive -config /home/boyce/.config/xdrive/config.json
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=2
+TimeoutStopSec=20
+
+# 加固：只允许写自己的数据目录
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/boyce/xdrive /home/boyce/.config/xdrive
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+LimitNOFILE=65535
+MemoryMax=2G
+TasksMax=512
+
+[Install]
+WantedBy=multi-user.target

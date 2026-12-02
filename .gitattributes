@@ -1,0 +1,19 @@
+# 换行口径：仓库按 LF 存储（mf01 上 bash/go 都不能吃 CRLF；Windows 侧脚本也不需要 CRLF）
+# 图片一律 binary，避免 text=auto 把二进制当文本归一化
+* text=auto eol=lf
+*.sh        text eol=lf
+*.ps1       text eol=lf
+*.mjs       text eol=lf
+*.js        text eol=lf
+*.go        text eol=lf
+*.json      text eol=lf
+*.webmanifest text eol=lf
+*.service   text eol=lf
+*.conf      text eol=lf
+*.md        text eol=lf
+
+*.png       binary
+*.jpg       binary
+*.ico       binary
+*.webp      binary
+*.svg       text eol=lf

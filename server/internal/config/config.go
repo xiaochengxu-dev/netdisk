@@ -1,0 +1,266 @@
+// Package config 加载/校验 xdrive 的 JSON 配置，并支持 XDRIVE_* 环境变量覆盖。
+//
+// 字段名与 deploy/xiaozhai/install-mf01.sh 生成的 config.json 逐字对齐：
+// 部署线按这份结构写文件，服务端按这份结构读，任何字段名改动都是破坏性变更。
+// 凭据只出现在这里（600 权限的 config.json 或 systemd EnvironmentFile），
+// 永远不进日志、不进仓库、不进响应。
+package config
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// DefaultAddr 仅监听回环，对外由 mf01 的 nginx 反代（AGENTS.md §1）。
+const DefaultAddr = "127.0.0.1:13002"
+
+// DefaultChunkBytes 分片大小 8 MiB（契约）。
+const DefaultChunkBytes int64 = 8 << 20
+
+// DefaultMaxFileBytes 单文件上限 32 GiB（契约 ELIMIT）。
+const DefaultMaxFileBytes int64 = 32 << 30
+
+// DefaultZipMaxEntries ZIP 递归条目上限（契约 20000）。
+const DefaultZipMaxEntries = 20000
+
+// DefaultSessionTTLHours 会话 30 天（契约 Max-Age=2592000）。
+const DefaultSessionTTLHours = 720
+
+// LocalConfig 是本地磁盘驱动配置。
+type LocalConfig struct {
+	Root string `json:"root"`
+}
+
+// S3Config 是 S3 兼容存储配置；SeaweedFS 与 COS 共用这一份结构，
+// 差别只在 endpoint / region / path_style / bucket。
+type S3Config struct {
+	Endpoint  string `json:"endpoint"`
+	Region    string `json:"region"`
+	Bucket    string `json:"bucket"`
+	PathStyle bool   `json:"path_style"`
+	AccessKey string `json:"access_key"`
+	SecretKey string `json:"secret_key"`
+}
+
+// AuthConfig 是鉴权配置。
+type AuthConfig struct {
+	PasswordSHA256  string `json:"password_sha256"`
+	SessionSecret   string `json:"session_secret"`
+	SessionTTLHours int    `json:"session_ttl_hours"`
+}
+
+// LimitsConfig 是限额配置。
+type LimitsConfig struct {
+	MaxFileBytes  int64 `json:"max_file_bytes"`
+	ChunkBytes    int64 `json:"chunk_bytes"`
+	ZipMaxEntries int   `json:"zip_max_entries"`
+}
+
+// LogConfig 是日志配置（level 目前只用于过滤启动/访问日志）。
+type LogConfig struct {
+	Level string `json:"level"`
+}
+
+// Config 是完整配置。
+type Config struct {
+	Addr   string       `json:"addr"`
+	Driver string       `json:"driver"`
+	Local  LocalConfig  `json:"local"`
+	S3     S3Config     `json:"s3"`
+	Auth   AuthConfig   `json:"auth"`
+	Limits LimitsConfig `json:"limits"`
+	Log    LogConfig    `json:"log"`
+}
+
+// Default 返回带默认值的配置（供 Load 与测试复用）。
+func Default() Config {
+	return Config{
+		Addr:   DefaultAddr,
+		Driver: "local",
+		Local:  LocalConfig{},
+		S3:     S3Config{Region: "us-east-1", PathStyle: true},
+		Auth:   AuthConfig{SessionTTLHours: DefaultSessionTTLHours},
+		Limits: LimitsConfig{
+			MaxFileBytes:  DefaultMaxFileBytes,
+			ChunkBytes:    DefaultChunkBytes,
+			ZipMaxEntries: DefaultZipMaxEntries,
+		},
+		Log: LogConfig{Level: "info"},
+	}
+}
+
+// Load 读取 path 指向的 JSON（path 为空时只用默认值 + 环境变量），
+// 应用 XDRIVE_* 覆盖并校验。
+func Load(path string) (*Config, error) {
+	cfg := Default()
+	if path != "" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, fmt.Errorf("config: 读取 %s 失败: %w", path, err)
+		}
+		if err := json.Unmarshal(data, &cfg); err != nil {
+			return nil, fmt.Errorf("config: 解析 %s 失败: %v", path, err)
+		}
+	}
+	applyEnv(&cfg)
+	if err := cfg.normalize(); err != nil {
+		return nil, err
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+func applyEnv(cfg *Config) {
+	setStr := func(env string, dst *string) {
+		if v := strings.TrimSpace(os.Getenv(env)); v != "" {
+			*dst = v
+		}
+	}
+	setStr("XDRIVE_ADDR", &cfg.Addr)
+	setStr("XDRIVE_DRIVER", &cfg.Driver)
+	setStr("XDRIVE_LOCAL_ROOT", &cfg.Local.Root)
+	setStr("XDRIVE_S3_ENDPOINT", &cfg.S3.Endpoint)
+	setStr("XDRIVE_S3_REGION", &cfg.S3.Region)
+	setStr("XDRIVE_S3_BUCKET", &cfg.S3.Bucket)
+	setStr("XDRIVE_S3_ACCESS_KEY", &cfg.S3.AccessKey)
+	setStr("XDRIVE_S3_SECRET_KEY", &cfg.S3.SecretKey)
+	setStr("XDRIVE_PASSWORD_SHA256", &cfg.Auth.PasswordSHA256)
+	setStr("XDRIVE_SESSION_SECRET", &cfg.Auth.SessionSecret)
+	setStr("XDRIVE_LOG_LEVEL", &cfg.Log.Level)
+
+	if v := strings.TrimSpace(os.Getenv("XDRIVE_S3_PATH_STYLE")); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			cfg.S3.PathStyle = b
+		}
+	}
+	if v := strings.TrimSpace(os.Getenv("XDRIVE_SESSION_TTL_HOURS")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			cfg.Auth.SessionTTLHours = n
+		}
+	}
+	// XDRIVE_PASSWORD 只用于首次配置：把明文换算成 sha256 写入内存配置，
+	// 不打印、不落盘、不进日志。
+	if pw := os.Getenv("XDRIVE_PASSWORD"); pw != "" && cfg.Auth.PasswordSHA256 == "" {
+		sum := sha256.Sum256([]byte(pw))
+		cfg.Auth.PasswordSHA256 = hex.EncodeToString(sum[:])
+	}
+}
+
+func (c *Config) normalize() error {
+	c.Addr = strings.TrimSpace(c.Addr)
+	if c.Addr == "" {
+		c.Addr = DefaultAddr
+	}
+	c.Driver = strings.ToLower(strings.TrimSpace(c.Driver))
+	if c.Driver == "" {
+		c.Driver = "local"
+	}
+	if c.Local.Root == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return fmt.Errorf("config: 无法确定默认数据目录: %v", err)
+		}
+		c.Local.Root = filepath.Join(home, "xdrive", "data")
+	}
+	c.S3.Endpoint = strings.TrimRight(strings.TrimSpace(c.S3.Endpoint), "/")
+	c.S3.Region = strings.TrimSpace(c.S3.Region)
+	if c.S3.Region == "" {
+		c.S3.Region = "us-east-1"
+	}
+	c.S3.Bucket = strings.TrimSpace(c.S3.Bucket)
+	c.Auth.PasswordSHA256 = strings.ToLower(strings.TrimSpace(c.Auth.PasswordSHA256))
+	if c.Auth.SessionTTLHours == 0 {
+		c.Auth.SessionTTLHours = DefaultSessionTTLHours
+	}
+	if c.Limits.MaxFileBytes == 0 {
+		c.Limits.MaxFileBytes = DefaultMaxFileBytes
+	}
+	if c.Limits.ChunkBytes == 0 {
+		c.Limits.ChunkBytes = DefaultChunkBytes
+	}
+	if c.Limits.ZipMaxEntries == 0 {
+		c.Limits.ZipMaxEntries = DefaultZipMaxEntries
+	}
+	c.Log.Level = strings.ToLower(strings.TrimSpace(c.Log.Level))
+	if c.Log.Level == "" {
+		c.Log.Level = "info"
+	}
+	return nil
+}
+
+// Validate 校验配置；错误信息直接给人看（部署时 wh_die 会打印）。
+func (c *Config) Validate() error {
+	switch c.Driver {
+	case "local":
+	case "s3", "seaweedfs", "cos":
+	default:
+		return fmt.Errorf("config: 未知 driver %q（支持 local | s3 | seaweedfs | cos）", c.Driver)
+	}
+	if _, _, err := net.SplitHostPort(c.Addr); err != nil {
+		return fmt.Errorf("config: addr 非法: %q", c.Addr)
+	}
+	if c.Auth.PasswordSHA256 == "" {
+		return errors.New("config: auth.password_sha256 为空。先用 printf '%s' \"$PASS\" | sha256sum 生成 64 位 hex 再填入")
+	}
+	if len(c.Auth.PasswordSHA256) != 64 {
+		return errors.New("config: auth.password_sha256 必须是 64 位 hex（sha256）")
+	}
+	if _, err := hex.DecodeString(c.Auth.PasswordSHA256); err != nil {
+		return errors.New("config: auth.password_sha256 不是合法 hex")
+	}
+	if strings.TrimSpace(c.Auth.SessionSecret) == "" {
+		return errors.New("config: auth.session_secret 为空。用 openssl rand -hex 32 生成 32 字节随机串（600 权限保存）")
+	}
+	if len(c.Auth.SessionSecret) < 16 {
+		return errors.New("config: auth.session_secret 至少 16 字节随机串")
+	}
+	if c.Auth.SessionTTLHours < 1 || c.Auth.SessionTTLHours > 8760 {
+		return fmt.Errorf("config: auth.session_ttl_hours 需在 1..8760 之间")
+	}
+	if c.Limits.ChunkBytes < 4096 || c.Limits.ChunkBytes > DefaultChunkBytes {
+		return fmt.Errorf("config: limits.chunk_bytes 需在 4096..%d 之间（契约限制 8 MiB）", DefaultChunkBytes)
+	}
+	if c.Limits.MaxFileBytes < c.Limits.ChunkBytes || c.Limits.MaxFileBytes > DefaultMaxFileBytes {
+		return fmt.Errorf("config: limits.max_file_bytes 需在 %d..%d 之间", c.Limits.ChunkBytes, DefaultMaxFileBytes)
+	}
+	if c.Limits.ZipMaxEntries < 1 || c.Limits.ZipMaxEntries > DefaultZipMaxEntries {
+		return fmt.Errorf("config: limits.zip_max_entries 需在 1..%d 之间", DefaultZipMaxEntries)
+	}
+	if c.Tree() == "s3" {
+		if c.S3.Endpoint == "" {
+			return errors.New("config: driver=s3 时 s3.endpoint 必填（如 http://127.0.0.1:18333）")
+		}
+		if c.S3.Bucket == "" {
+			return errors.New("config: driver=s3 时 s3.bucket 必填")
+		}
+		if c.S3.AccessKey == "" || c.S3.SecretKey == "" {
+			return errors.New("config: driver=s3 时 s3.access_key / s3.secret_key 必填（真值放 ~/.config/xdrive 或 EnvironmentFile）")
+		}
+	}
+	return nil
+}
+
+// Tree 返回规范化后的驱动类型：local 或 s3（seaweedfs/cos 都是 s3 的别名）。
+func (c *Config) Tree() string {
+	switch c.Driver {
+	case "seaweedfs", "cos", "s3":
+		return "s3"
+	}
+	return "local"
+}
+
+// SessionTTL 返回会话有效期。
+func (c *Config) SessionTTL() time.Duration {
+	return time.Duration(c.Auth.SessionTTLHours) * time.Hour
+}

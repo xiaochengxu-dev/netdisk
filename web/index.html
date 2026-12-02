@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark" data-skin="azure" data-density="default" data-motion="full">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>云匣 XDrive</title>
+  <meta name="build-id" content="dev">
+  <meta name="theme-color" content="#0B0C0E">
+  <meta name="description" content="云匣 XDrive —— 自己的网盘，用起来像资源管理器。">
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="vendor/xui/css/tokens.css">
+  <link rel="stylesheet" href="vendor/xui/css/reset.css">
+  <link rel="stylesheet" href="vendor/xui/css/motion.css">
+  <link rel="stylesheet" href="vendor/xui/css/layout.css">
+  <link rel="stylesheet" href="vendor/xui/css/components.css">
+  <link rel="stylesheet" href="vendor/xui/css/responsive.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app" class="xd-app">
+
+    <!-- ============================ 登录视图 ============================ -->
+    <section id="loginView" class="xd-login" aria-labelledby="loginTitle" hidden>
+      <div class="xd-login-card xui-panel">
+        <div class="xd-login-brand">
+          <span class="xd-logo" data-icon="chest" data-icon-size="34"></span>
+          <div>
+            <h1 id="loginTitle" class="xd-login-title">云匣 XDrive</h1>
+            <p class="xd-login-sub">自己的网盘 · 登录后打开你的文件</p>
+          </div>
+        </div>
+        <form id="loginForm" class="xd-login-form" novalidate>
+          <label class="xui-field-label" for="loginPassword">访问密码</label>
+          <div class="xui-input-wrap has-icon">
+            <span class="xui-input-icon" data-icon="lock" data-icon-size="16"></span>
+            <input id="loginPassword" class="xui-input" type="password" name="password"
+                   autocomplete="current-password" placeholder="输入访问密码" required>
+          </div>
+          <p id="loginError" class="xd-login-error" role="alert" hidden></p>
+          <button id="loginSubmit" class="xui-btn is-primary xd-login-btn" type="submit">
+            <span data-icon="arrowRight" data-icon-size="16"></span>
+            <span>进入云匣</span>
+          </button>
+        </form>
+        <p id="loginHint" class="xd-login-hint" hidden>
+          本地调试：mock 服务的密码是 <code>xdrive</code>。
+        </p>
+        <p class="xd-login-foot" id="loginFoot">会话保存在你自己的浏览器与服务器上，不上报任何第三方。</p>
+      </div>
+    </section>
+
+    <!-- ============================ 主视图 ============================ -->
+    <div id="mainView" class="xui-shell xd-shell" hidden>
+
+      <header class="xui-topbar xd-topbar">
+        <div class="xui-topbar-group xd-nav-group">
+          <button id="btnBack" class="xui-icon-btn" type="button" title="后退（Alt+←）" aria-label="后退" disabled></button>
+          <button id="btnForward" class="xui-icon-btn" type="button" title="前进（Alt+→）" aria-label="前进" disabled></button>
+          <button id="btnUp" class="xui-icon-btn" type="button" title="上一级（Backspace）" aria-label="上一级"></button>
+          <button id="btnRefresh" class="xui-icon-btn" type="button" title="刷新（F5）" aria-label="刷新"></button>
+          <nav id="breadcrumb" class="xui-breadcrumb xd-crumbs" aria-label="当前位置"></nav>
+        </div>
+
+        <div class="xui-topbar-group xd-actions">
+          <div class="xd-search xui-input-wrap has-icon">
+            <span class="xui-input-icon" data-icon="search" data-icon-size="16"></span>
+            <input id="searchInput" class="xui-input" type="search" placeholder="搜索网盘（≥2 个字）"
+                   aria-label="搜索网盘" autocomplete="off" spellcheck="false">
+            <button id="searchClear" class="xui-icon-btn is-sm xui-input-trail" type="button"
+                    title="清除搜索" aria-label="清除搜索" hidden></button>
+          </div>
+
+          <div class="xui-seg xd-viewseg" role="group" aria-label="视图切换">
+            <button class="xui-seg-item is-active" type="button" data-mode="list" title="详情列表" aria-label="详情列表"></button>
+            <button class="xui-seg-item" type="button" data-mode="grid" title="缩略图" aria-label="缩略图"></button>
+          </div>
+
+          <button id="btnSort" class="xui-btn is-sm is-ghost" type="button" title="排序方式">
+            <span data-icon="sort" data-icon-size="15"></span>
+            <span id="btnSortLabel">名称</span>
+          </button>
+
+          <button id="btnUpload" class="xui-btn is-sm is-primary" type="button" title="上传文件">
+            <span data-icon="upload" data-icon-size="15"></span>
+            <span class="xui-hide-mobile">上传</span>
+          </button>
+          <button id="btnNewFolder" class="xui-btn is-sm" type="button" title="新建文件夹（Ctrl+Shift+N）">
+            <span data-icon="folderPlus" data-icon-size="15"></span>
+            <span class="xui-hide-mobile">新建文件夹</span>
+          </button>
+          <button id="btnTheme" class="xui-icon-btn" type="button" title="切换明暗" aria-label="切换明暗"></button>
+        </div>
+      </header>
+
+      <div class="xui-shell-body">
+        <aside id="sidebar" class="xui-sidebar" aria-label="侧栏">
+          <div class="xui-sidebar-head">
+            <span class="xd-brand">
+              <span class="xd-logo is-sm" data-icon="chest" data-icon-size="18"></span>
+              <span class="xd-brand-text">云匣</span>
+            </span>
+            <button id="btnCollapse" class="xui-icon-btn is-sm" type="button"
+                    title="折叠侧栏" aria-label="折叠侧栏"></button>
+          </div>
+
+          <div class="xui-sidebar-scroll">
+            <div class="xui-nav-group" role="navigation" aria-label="位置">
+              <div class="xui-nav-label">位置</div>
+              <button class="xui-nav-item" type="button" data-nav="files">
+                <span data-icon="cloud" data-icon-size="17"></span>
+                <span class="xui-nav-text">我的云盘</span>
+                <span class="xui-nav-meta" id="navCountFiles"></span>
+              </button>
+              <button class="xui-nav-item" type="button" data-nav="recent">
+                <span data-icon="clock" data-icon-size="17"></span>
+                <span class="xui-nav-text">最近</span>
+              </button>
+              <button class="xui-nav-item" type="button" data-nav="trash">
+                <span data-icon="trash" data-icon-size="17"></span>
+                <span class="xui-nav-text">回收站</span>
+                <span class="xui-nav-meta" id="navCountTrash"></span>
+              </button>
+            </div>
+
+            <div class="xui-nav-group">
+              <div class="xui-nav-label">传输</div>
+              <button class="xui-nav-item" type="button" id="navUploads">
+                <span data-icon="upload" data-icon-size="17"></span>
+                <span class="xui-nav-text">上传队列</span>
+                <span class="xui-nav-meta" id="navCountUploads"></span>
+              </button>
+            </div>
+
+            <div class="xd-quota">
+              <div class="xd-quota-head">
+                <span>存储用量</span>
+                <span id="quotaText" class="xd-muted">占位</span>
+              </div>
+              <div class="xui-progress" role="img" aria-label="存储用量（占位）">
+                <div class="xui-progress-fill" id="quotaFill" style="width: 12%"></div>
+              </div>
+              <p class="xd-quota-note" id="quotaNote">服务端暂未提供配额接口，这里只做占位。</p>
+            </div>
+          </div>
+
+          <div class="xui-sidebar-foot">
+            <div class="xd-driver" id="driverBadge">—</div>
+          </div>
+        </aside>
+
+        <main class="xui-main">
+          <div class="xd-toolbar">
+            <div class="xd-toolbar-left">
+              <h2 class="xd-viewtitle" id="viewTitle">我的云盘</h2>
+              <span class="xd-muted" id="viewMeta"></span>
+            </div>
+            <div class="xd-toolbar-right" id="selectionActions" hidden>
+              <span class="xd-muted" id="selectionText"></span>
+              <button class="xui-btn is-sm is-ghost" type="button" id="btnSelDownload">
+                <span data-icon="download" data-icon-size="15"></span><span>下载</span>
+              </button>
+              <button class="xui-btn is-sm is-ghost" type="button" id="btnSelDelete">
+                <span data-icon="trash" data-icon-size="15"></span><span>删除</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="xd-content" id="content">
+            <div class="xd-listhead" id="listHead">
+              <button class="xd-col xd-col-name" type="button" data-sort="name">
+                <span>名称</span><span class="xd-sortmark" data-mark="name"></span>
+              </button>
+              <button class="xd-col xd-col-location" type="button" data-sort="path" hidden>
+                <span>位置</span><span class="xd-sortmark" data-mark="path"></span>
+              </button>
+              <button class="xd-col xd-col-mtime" type="button" data-sort="mtime">
+                <span>修改时间</span><span class="xd-sortmark" data-mark="mtime"></span>
+              </button>
+              <button class="xd-col xd-col-type" type="button" data-sort="type">
+                <span>类型</span><span class="xd-sortmark" data-mark="type"></span>
+              </button>
+              <button class="xd-col xd-col-size" type="button" data-sort="size">
+                <span>大小</span><span class="xd-sortmark" data-mark="size"></span>
+              </button>
+            </div>
+
+            <div class="xd-listwrap" id="listWrap">
+              <div class="xui-vlist xd-vlist" id="listView" tabindex="0" role="listbox"
+                   aria-multiselectable="true" aria-label="文件列表"></div>
+              <div class="xd-grid" id="gridView" role="listbox" aria-multiselectable="true"
+                   aria-label="缩略图" tabindex="0" hidden></div>
+              <div class="xd-empty" id="emptyState" hidden>
+                <div class="xd-empty-icon" id="emptyIcon"></div>
+                <p class="xd-empty-title" id="emptyTitle">这里还什么都没有</p>
+                <p class="xd-empty-note" id="emptyNote">把文件拖进来，或者点右上角「上传」。</p>
+                <button class="xui-btn is-sm" type="button" id="emptyAction" hidden></button>
+              </div>
+              <div class="xd-selbox" id="selBox" hidden aria-hidden="true"></div>
+            </div>
+          </div>
+        </main>
+      </div>
+
+      <footer class="xui-statusbar" id="statusbar">
+        <div class="xui-statusbar-group">
+          <span class="xui-status-item" id="statCount">0 项</span>
+          <span class="xui-status-item xd-stat-selection" id="statSelection" hidden></span>
+          <span class="xui-status-item xd-stat-message" id="statMessage" hidden></span>
+        </div>
+        <div class="xui-statusbar-group">
+          <span class="xui-status-item" id="statTransfer"></span>
+          <button class="xui-status-item xd-status-btn" type="button" id="statUploads" hidden></button>
+          <span class="xui-status-item" id="statDriver">—</span>
+        </div>
+      </footer>
+    </div>
+
+    <!-- ============================ 拖入遮罩 ============================ -->
+    <div id="dropMask" class="xd-dropmask" hidden aria-hidden="true">
+      <div class="xd-dropmask-card">
+        <div class="xd-dropmask-icon" data-icon="upload" data-icon-size="40"></div>
+        <p class="xd-dropmask-title">松手即上传到当前目录</p>
+        <p class="xd-dropmask-path" id="dropMaskPath">/</p>
+        <p class="xd-dropmask-note">文件夹会保留原有目录结构</p>
+      </div>
+    </div>
+
+    <!-- ============================ 上传面板 ============================ -->
+    <section id="uploadPanel" class="xd-uploads" aria-label="上传队列" hidden>
+      <header class="xd-uploads-head">
+        <div class="xd-uploads-title">
+          <span data-icon="upload" data-icon-size="16"></span>
+          <strong>上传队列</strong>
+          <span class="xd-muted" id="uploadSummary"></span>
+        </div>
+        <div class="xd-uploads-actions">
+          <button class="xui-btn is-sm is-ghost" type="button" id="uploadRetryFailed">重试失败项</button>
+          <button class="xui-btn is-sm is-ghost" type="button" id="uploadClearDone">清除已完成</button>
+          <button class="xui-icon-btn is-sm" type="button" id="uploadClose" title="收起面板" aria-label="收起上传面板"></button>
+        </div>
+      </header>
+      <div class="xd-uploads-body" id="uploadList"></div>
+    </section>
+
+    <!-- ============================ 预览浮层 ============================ -->
+    <div id="previewLayer" class="xd-preview" role="dialog" aria-modal="true" aria-label="预览" hidden>
+      <div class="xd-preview-head">
+        <div class="xd-preview-title">
+          <span id="previewIcon" class="xd-preview-ic"></span>
+          <strong id="previewName">—</strong>
+          <span class="xd-muted" id="previewMeta"></span>
+        </div>
+        <div class="xd-preview-tools">
+          <button class="xui-icon-btn is-sm" type="button" id="previewPrev" title="上一个（←）" aria-label="上一个"></button>
+          <button class="xui-icon-btn is-sm" type="button" id="previewNext" title="下一个（→）" aria-label="下一个"></button>
+          <span class="xd-preview-sep" id="previewZoomGroup" hidden>
+            <button class="xui-icon-btn is-sm" type="button" id="previewZoomOut" title="缩小" aria-label="缩小"></button>
+            <button class="xui-icon-btn is-sm" type="button" id="previewZoomIn" title="放大" aria-label="放大"></button>
+            <button class="xui-icon-btn is-sm" type="button" id="previewFit" title="适应窗口" aria-label="适应窗口"></button>
+            <button class="xui-icon-btn is-sm" type="button" id="previewRotate" title="旋转 90°" aria-label="旋转"></button>
+          </span>
+          <button class="xui-icon-btn is-sm" type="button" id="previewDownload" title="下载" aria-label="下载"></button>
+          <button class="xui-icon-btn is-sm" type="button" id="previewClose" title="关闭（Esc）" aria-label="关闭"></button>
+        </div>
+      </div>
+      <div class="xd-preview-body" id="previewBody"></div>
+      <div class="xd-preview-foot" id="previewFoot"></div>
+    </div>
+
+    <!-- ============================ 杂项 ============================ -->
+    <div id="offlineChip" class="xd-offline" role="status" hidden>离线：当前显示的是本地缓存</div>
+    <div id="pwaBanner" class="xd-banner" role="status" aria-live="polite" hidden></div>
+    <div id="ariaLive" class="xd-sr" role="status" aria-live="polite"></div>
+  </div>
+
+  <script src="vendor/xui/js/theme.js"></script>
+  <script src="vendor/xui/js/i18n.js"></script>
+  <script src="vendor/xui/js/icons.js"></script>
+  <script src="vendor/xui/js/components.js"></script>
+  <script src="vendor/xui/js/xui.js"></script>
+
+  <script src="js/config.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/format.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/selection.js"></script>
+  <script src="js/host.js"></script>
+  <script src="js/listview.js"></script>
+  <script src="js/gridview.js"></script>
+  <script src="js/menus.js"></script>
+  <script src="js/dnd.js"></script>
+  <script src="js/upload.js"></script>
+  <script src="js/clipboard.js"></script>
+  <script src="js/download.js"></script>
+  <script src="js/preview.js"></script>
+  <script src="js/keys.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/pwa.js"></script>
+</body>
+</html>
