@@ -1,4 +1,4 @@
-# XShell G1 / G2 实现计划（待并行工作线提交后执行）
+# XShell G1 / G2 实现记录（已完成：XShell 7d76534）
 
 > 背景：`docs/XSHELL-APP-LIFECYCLE.md` §10 的 G1（定时检查更新）与 G2（面板扩展状态）。
 > **当前不能动**：XShell 工作区有 14 个文件未提交的改动（`main.rs`/`panel.rs`/`db.rs`/`service.rs`/
