@@ -12,6 +12,7 @@
 |---|---|
 | ![预览 Markdown](.screenshots/24-markdown-real.png) | ![删除确认](.screenshots/26-delete-real.png) |
 | ![回收站](.screenshots/28-trash-real.png) | ![自检台](.screenshots/00-selftest.png) |
+| ![分享页（文件夹）](.screenshots/55-share-page.png) | ![加密分享](.screenshots/57-share-locked-private.png) |
 
 ---
 
