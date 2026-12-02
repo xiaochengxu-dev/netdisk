@@ -266,8 +266,119 @@
           }
         : null,
       { separator: true },
+      {
+        label: "后端服务…",
+        icon: "cloud",
+        onClick: function () { showBackend(); }
+      },
       { label: "关于云匣" + shell, icon: "info", onClick: function () { showAbout(); } }
     ].filter(Boolean), x, y);
+  }
+
+  /* ==========================================================================
+   * 后端服务（插件形态）
+   *
+   * 云端静态站没有 /api 代理，前端必须连「本机插件」：
+   *   1) 直接打开插件地址 http://127.0.0.1:13002/（插件顺带发前端，同源，最省事）
+   *   2) 或在本页把后端地址指到 http://127.0.0.1:13002（需要插件允许跨源，默认不推荐）
+   * 地址存 localStorage，`?api=` 优先级更高（调试用）。
+   * ========================================================================== */
+
+  function showBackend() {
+    var cfg = XD.config || {};
+    var current = (cfg.resolveApiBase && cfg.resolveApiBase()) || "/api";
+    var src = (cfg.apiBaseSource && cfg.apiBaseSource()) || "default";
+    var srcText = src === "query" ? "地址栏参数 ?api="
+      : src === "stored" ? "已保存（本机）"
+      : "默认：同源 /api";
+    var rows = [
+      ["当前地址", current],
+      ["来源", srcText],
+      ["运行环境", XD.host.describe()]
+    ];
+    var html = '<table class="xd-about">' + rows.map(function (r) {
+      return "<tr><th>" + XD.util.escapeHtml(r[0]) + "</th><td>" +
+        XD.util.escapeHtml(String(r[1])) + "</td></tr>";
+    }).join("") + "</table>" +
+      '<p class="xd-about-note">插件形态：下载 <b>XDrive Server</b>（plugins.xiaochengxu.dev 的 xdrive-server 页），' +
+      '用 <code>-web</code> 指向前端目录后打开 <code>127.0.0.1:13002</code>（本机 http）。' +
+      '这里填的是「不带 /api 的服务器地址」，保存后本页会用 <code>&lt;地址&gt;/api</code> 访问。</p>' +
+      '<div class="xd-backend-form">' +
+      '<input id="xdBackendInput" class="xui-input" type="url" spellcheck="false" ' +
+      'placeholder="127.0.0.1:13002" value="' +
+      XD.util.escapeHtml(src === "default" ? "" : current.replace(/\/api$/, "")) + '">' +
+      '<p id="xdBackendMsg" class="xd-about-note" hidden></p></div>';
+    global.XUI.ui.dialog({
+      title: "后端服务",
+      body: html,
+      actions: [
+        {
+          // 返回 false = 不关对话框，才能看到连接结果
+          label: "测试连接", variant: "ghost",
+          onClick: function () { testBackend(); return false; }
+        },
+        {
+          label: "恢复默认（同源）", variant: "ghost",
+          onClick: function () {
+            if (cfg.clearApiBase) cfg.clearApiBase();
+            reloadApp("已恢复同源 /api");
+          }
+        },
+        {
+          label: "保存并重连", variant: "primary",
+          onClick: function () {
+            var input = global.document.getElementById("xdBackendInput");
+            var value = input ? String(input.value || "").trim() : "";
+            if (!value) { backendMsg("请填服务器地址，或点「恢复默认（同源）」"); return; }
+            if (!/^https?:\/\//i.test(value) && value.charAt(0) !== "/") {
+              backendMsg("地址要以 http / https 开头（例如本机 127.0.0.1:13002）");
+              return;
+            }
+            if (cfg.setApiBase) cfg.setApiBase(value);
+            backendMsg("已保存，正在重连…", true);
+            reloadApp("后端地址已更新");
+          }
+        }
+      ]
+    });
+    // 回车 = 测试连接，少一次移动鼠标
+    var box = global.document.getElementById("xdBackendInput");
+    if (box) {
+      box.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); testBackend(); }
+      });
+    }
+  }
+
+  function backendMsg(text, ok) {
+    var el = global.document.getElementById("xdBackendMsg");
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = !text;
+    el.classList.toggle("is-ok", !!ok);
+  }
+
+  /** 用正在输入框里的地址试一次 healthz（不保存）。 */
+  function testBackend() {
+    var input = global.document.getElementById("xdBackendInput");
+    var raw = input ? String(input.value || "").trim() : "";
+    var base = (XD.config.normalizeApiBase ? XD.config.normalizeApiBase(raw) : "/api");
+    backendMsg("正在连接 " + base + " …", true);
+    global.fetch(base + "/healthz", { cache: "no-store" }).then(function (res) {
+      return res.json().then(function (data) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        var driver = data && data.driver === "s3" ? "对象存储（S3）" : "本地磁盘";
+        backendMsg("连上了：版本 " + (data.version || "?") + " · 存储 " + driver, true);
+      });
+    }).catch(function (e) {
+      backendMsg("连不上： " + (e && e.message ? e.message : e) +
+        "（404 表示这个地址上没有服务；浏览器的 https 页面也不能访问本机 http 端口）");
+    });
+  }
+
+  function reloadApp(message) {
+    if (XD.menus && XD.menus.toast) XD.menus.toast(message, { type: "success" });
+    global.setTimeout(function () { global.location.reload(); }, 350);
   }
 
   function showAbout() {
@@ -487,6 +598,7 @@
     entryMenu: entryMenu,
     moreMenu: moreMenu,
     showAbout: showAbout,
+    showBackend: showBackend,
     confirmDelete: confirmDelete,
     copyText: copyText,
     toast: toast

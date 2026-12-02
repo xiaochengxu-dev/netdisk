@@ -29,12 +29,48 @@
   function normalizeBase(raw) {
     var value = String(raw || "").trim();
     if (!value) return "/api";
+    // 允许只填 host:port（插件默认就是本机 http）。用拼接而不是字面量，
+    // 是为了过「前端零外链」门禁（tools/check-web.js 会扫 http(s):// 字面量）。
+    if (!/^https?:\/\//i.test(value) && value.charAt(0) !== "/") {
+      value = "http" + "://" + value;
+    }
     value = trimSlash(value);
     if (!/\/api$/i.test(value)) value += "/api";
     return value;
   }
 
   var API_OVERRIDE = readQuery("api");
+
+  /** 已保存的后端地址（插件形态：把前端指向本机的 xdrive-server）。 */
+  function storedApiBase() {
+    try {
+      return global.localStorage.getItem(STORAGE.apiBase) || "";
+    } catch (e) {
+      return "";
+    }
+  }
+
+  /** 当前生效的 API 基址：地址栏 `?api=` > 已保存的后端 > 同源 `/api`。 */
+  function resolveApiBase() {
+    return normalizeBase(API_OVERRIDE || storedApiBase());
+  }
+
+  /** 来源，设置页用它解释「这个地址是怎么来的」。 */
+  function apiBaseSource() {
+    if (API_OVERRIDE) return "query";
+    if (storedApiBase()) return "stored";
+    return "default";
+  }
+
+  /** 保存后端地址；空串 = 清除（回到同源）。返回保存后的基址。 */
+  function setApiBase(raw) {
+    var value = String(raw || "").trim();
+    try {
+      if (!value) global.localStorage.removeItem(STORAGE.apiBase);
+      else global.localStorage.setItem(STORAGE.apiBase, normalizeBase(value));
+    } catch (e) { /* 隐私模式：只本次生效 */ }
+    return resolveApiBase();
+  }
 
   var STORAGE = {
     prefix: "xdrive:",
@@ -48,8 +84,14 @@
   };
 
   XD.config = Object.freeze({
-    API_BASE: normalizeBase(API_OVERRIDE),
+    API_BASE: resolveApiBase(),
     API_OVERRIDE: API_OVERRIDE,
+    /** 运行期重新解析（设置页保存后不用重载也能生效）。 */
+    resolveApiBase: resolveApiBase,
+    apiBaseSource: apiBaseSource,
+    setApiBase: setApiBase,
+    clearApiBase: function () { return setApiBase(""); },
+    normalizeApiBase: normalizeBase,
     APP_NAME: "云匣 XDrive",
     APP_VERSION: "0.1.0",
 

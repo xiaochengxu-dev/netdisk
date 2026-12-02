@@ -51,6 +51,8 @@
   /* ---------------- URL ---------------- */
 
   function base() {
+    // 每次现解析：设置页保存后端地址后，无需重载页面就能生效。
+    if (XD.config && XD.config.resolveApiBase) return XD.config.resolveApiBase();
     return CFG.API_BASE || "/api";
   }
 

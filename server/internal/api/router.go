@@ -33,6 +33,8 @@ type Options struct {
 	Logger  *log.Logger
 	Version string
 	BuildID string
+	// WebDir 非空时，同一个进程顺带把前端静态站发在 `/`（插件形态：同源就没有 CORS/混合内容问题）。
+	WebDir string
 	// Now 可注入时钟（测试用）。
 	Now func() time.Time
 }
@@ -54,6 +56,8 @@ type Server struct {
 	// 公开分享端点：60 次/分钟/IP；解锁失败 5 次/5 分钟/IP。
 	publicLimiter *auth.Limiter
 	unlockLimiter *auth.Limiter
+	// 插件形态：非空时把前端静态站发在 `/`。
+	webDir string
 }
 
 // New 组装服务；Uploads/Shares 为 nil 时按 config 自动创建。
@@ -108,6 +112,7 @@ func New(o Options) (*Server, error) {
 		now:           now,
 		publicLimiter: auth.NewLimiter(60, time.Minute),
 		unlockLimiter: auth.NewLimiter(5, 5*time.Minute),
+		webDir:        strings.TrimSpace(o.WebDir),
 	}
 	return s, nil
 }
@@ -128,6 +133,10 @@ func (s *Server) Handler() http.Handler {
 	root := http.NewServeMux()
 	root.Handle("/api/", apiHandler)
 	root.Handle("/s/", s.publicRoutes())
+	// 插件形态：`-web <dir>` 时把前端也发出来；/api/ 与 /s/ 的模式更具体，仍然优先。
+	if s.webDir != "" {
+		root.Handle("/", staticHandler(s.webDir))
+	}
 
 	var h http.Handler = root
 	h = s.withSecurityHeaders(h)

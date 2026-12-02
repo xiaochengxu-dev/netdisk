@@ -1,8 +1,9 @@
 // xdrive 是云匣网盘的服务端：单二进制、纯 stdlib、只监听本机回环。
 //
-//	用法: xdrive -config /path/config.json [-addr 127.0.0.1:13002] [-seed] [-version]
+//	用法: xdrive -config /path/config.json [-addr 127.0.0.1:13002] [-web ../web] [-seed] [-version]
 //
 // addr 优先级：-addr flag > XDRIVE_ADDR > config.addr > 默认 127.0.0.1:13002。
+// web 优先级：-web flag > XDRIVE_WEB；给了就同时把前端静态站发在 /（插件形态，同源）。
 // 启动时做三件事：自举存储（S3 建 bucket）、清理 24h 孤儿分片、起 HTTP。
 package main
 
@@ -16,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -39,6 +41,7 @@ func run() error {
 	fs := flag.NewFlagSet("xdrive", flag.ExitOnError)
 	configPath := fs.String("config", "", "配置文件路径（JSON）")
 	addrFlag := fs.String("addr", "", "监听地址，覆盖 config 与环境变量，例如 127.0.0.1:8791")
+	webFlag := fs.String("web", "", "同时把前端静态站发在 /（插件形态；默认取 XDRIVE_WEB，如 ../web）")
 	seed := fs.Bool("seed", false, "写入演示数据（幂等，已存在则跳过）")
 	showVersion := fs.Bool("version", false, "打印版本信息后退出")
 	_ = fs.Parse(os.Args[1:])
@@ -55,6 +58,21 @@ func run() error {
 	}
 	if *addrFlag != "" {
 		cfg.Addr = strings.TrimSpace(*addrFlag)
+	}
+	// 插件形态：同一个二进制顺带发前端（同源就没有 CORS / 混合内容问题）。
+	webDir := strings.TrimSpace(*webFlag)
+	if webDir == "" {
+		webDir = strings.TrimSpace(os.Getenv("XDRIVE_WEB"))
+	}
+	if webDir != "" {
+		abs, aerr := filepath.Abs(webDir)
+		if aerr != nil {
+			return fmt.Errorf("-web 路径无效: %w", aerr)
+		}
+		if st, serr := os.Stat(filepath.Join(abs, "index.html")); serr != nil || st.IsDir() {
+			return fmt.Errorf("-web %s 下没有 index.html（要指到 web/ 目录）", abs)
+		}
+		webDir = abs
 	}
 	if err := cfg.Validate(); err != nil {
 		return err
@@ -96,6 +114,7 @@ func run() error {
 		Logger:  logger,
 		Version: build.Version,
 		BuildID: build.BuildID,
+		WebDir:  webDir,
 	})
 	if err != nil {
 		return err
@@ -206,7 +225,7 @@ func seedData(ctx context.Context, d driver.Driver, logger *log.Logger) error {
 	if len(bigData) <= 8<<20 {
 		bigData = append(bigData, make([]byte, (8<<20)+1-len(bigData))...)
 	} else {
-		bigData = bigData[:(8 << 20) + 1]
+		bigData = bigData[:(8<<20)+1]
 	}
 	mp4 := []byte{
 		0x00, 0x00, 0x00, 0x18, 'f', 't', 'y', 'p', 'm', 'p', '4', '2',

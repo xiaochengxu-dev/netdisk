@@ -1448,6 +1448,9 @@
       XD.menus.moreMenu(Math.max(8, rect.right - 220), rect.bottom + 6);
     });
 
+    // 登录前也能改后端地址：纯静态站点 + 本机插件时，这是唯一的入口。
+    U.on($("loginBackend"), "click", function () { XD.menus.showBackend(); });
+
     U.on($("btnSelDownload"), "click", function () { downloadSelection(); });    U.on($("btnSelRestore"), "click", function () {
       restoreTrash(S.get().selection.slice());
     });
@@ -1817,8 +1820,19 @@
         loadPath(deep ? U.normalizePath(deep, true) : U.normalizePath(S.get().path || "/", true), { replace: true });
         return;
       }
-      showLogin("连不上服务器：" + API.describe(err));
+      showLogin(backendHint(err) || ("连不上服务器：" + API.describe(err)));
     });
+  }
+
+  /** 云端静态站没有 /api 代理时给一句能照做的提示（而不是干巴巴的“连不上服务器”）。 */
+  function backendHint(err) {
+    var code = err && err.code ? String(err.code) : "";
+    var status = err && err.status ? Number(err.status) : 0;
+    if (code !== "ENOTFOUND" && status !== 404 && code !== "EPARSE") return "";
+    var base = (XD.config && XD.config.resolveApiBase) ? XD.config.resolveApiBase() : "/api";
+    if (base !== "/api") return "连不上 " + base + "：确认插件在跑、端口对得上。";
+    return "这个页面没有后端服务（/api 返回 404）。装好 XDrive Server 插件后，用它自带的地址打开；" +
+      "或点下方「后端服务地址…」把前端指向本机服务。";
   }
 
   global.document.addEventListener("DOMContentLoaded", function () {

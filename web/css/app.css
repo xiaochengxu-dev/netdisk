@@ -1444,6 +1444,21 @@
   color: var(--text-2);
 }
 
+/* 后端服务（插件形态）：登录页小按钮 + 设置对话框里的输入行 */
+.xd-linkbtn {
+  background: none;
+  border: 0;
+  padding: 0 0 0 6px;
+  font: inherit;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+}
+.xd-linkbtn:hover { color: var(--accent-hover); }
+.xd-backend-form { margin-top: 12px; }
+.xd-backend-form .xui-input { width: 100%; }
+.xd-about-note.is-ok { color: var(--ok); }
+
 /* 分享链接：创建表单 / 结果页 / 管理列表（只读公开链接） */
 .xd-share-name {
   margin: 0 0 10px;

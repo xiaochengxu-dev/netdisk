@@ -52,6 +52,17 @@
 
 ## 快速开始（本机）
 
+**插件形态（一条命令，推荐）**：服务器顺带把前端也发出来，打开一个地址就是完整网盘。
+
+```powershell
+go -C server run ./cmd/xdrive -config ../deploy/xdrive/config.dev.json -web ../web -seed
+# 浏览器打开 http://127.0.0.1:13002/  —— 同源，不需要 CORS，也不用另起静态站
+```
+
+打包好的插件二进制用法相同：`xdrive-server -config config.json -web <前端目录> -addr 127.0.0.1:13002`。
+
+**前后端分开跑（调试用）**：
+
 ```powershell
 # 后端（local 驱动，示例数据，127.0.0.1:8791）
 go -C server run ./cmd/xdrive -config ../deploy/xdrive/config.dev.json -seed
@@ -61,6 +72,11 @@ pwsh tools/serve.ps1
 ```
 
 或者一条命令：`pwsh tools/dev.ps1`（起后端 + 静态站，自动 seed）。
+
+云端只发静态站时（`https://netdisk.xiaochengxu.dev`），页面没有 `/api` 代理：
+登录页底部「后端服务地址…」或右上角「⋯ → 后端服务…」可以指向本机插件地址；
+也可以在地址后加 `?api=127.0.0.1:13002`。注意 https 页面不能直接访问本机 http 端口，
+所以更推荐上面的插件形态（同源）。
 
 首次跑没有配置时，后端会提示生成密码哈希：
 
