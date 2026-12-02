@@ -17,7 +17,7 @@
 ```text
 server/            Go 单二进制（纯 stdlib，无第三方依赖），mf01 上 systemd 跑在 127.0.0.1:13002
 web/               纯静态 PWA（零构建），发布到 ~/zhai-demo/nginx/html/netdisk/
-  vendor/xui/      从 github.com/xiaozhai-dev/ui 复制来的设计系统（带 VENDOR.json 记录版本）
+  vendor/xui/      从 github.com/xiaochengxu-dev/ui 复制来的设计系统（带 VENDOR.json 记录版本）
 deploy/xiaozhai/   mf01 nginx vhost、systemd unit、config 模板
 tools/             本地开发脚本、门禁、mock API
 docs/              架构、API、XShell 本地应用协议

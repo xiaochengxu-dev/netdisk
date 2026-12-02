@@ -76,7 +76,7 @@ $buildJson = @{
     commit      = $sha
     commitShort = $sha
     builtAt     = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-    repo        = "xiaozhai-dev/netdisk"
+    repo        = "xiaochengxu-dev/netdisk"
 } | ConvertTo-Json
 [IO.File]::WriteAllText((Join-Path $web "build.json"), $buildJson + "`n", (New-Object Text.UTF8Encoding($false)))
 

@@ -43,7 +43,7 @@
                      └─ Driver: local | s3(SeaweedFS) | s3(COS)
 ```
 
-- **发布**：`git push` main → webhook 流水线（`xiaozhai-dev/webhook: projects/netdisk.sh`）→ 门禁（check-web + go vet + go test）→ 交叉编译 → 注入 build-id → rsync + systemctl restart → 公网自校验。
+- **发布**：`git push` main → webhook 流水线（`xiaochengxu-dev/webhook: projects/netdisk.sh`）→ 门禁（check-web + go vet + go test）→ 交叉编译 → 注入 build-id → rsync + systemctl restart → 公网自校验。
 - **手工兜底**：`pwsh tools/deploy.ps1`。
 - 详细决策见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，接口契约见 [docs/API.md](docs/API.md)。
 
