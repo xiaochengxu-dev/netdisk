@@ -139,6 +139,8 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	var h http.Handler = root
+	// 预检要跑在鉴权之前：OPTIONS 不带会话与 X-XD-Request 头，鉴权会直接 401。
+	h = s.withCORS(h)
 	h = s.withSecurityHeaders(h)
 	h = s.withAccessLog(h)
 	h = s.withRecover(h)

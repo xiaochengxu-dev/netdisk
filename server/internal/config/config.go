@@ -87,6 +87,14 @@ type Config struct {
 	Limits LimitsConfig `json:"limits"`
 	Log    LogConfig    `json:"log"`
 	State  StateConfig  `json:"state"`
+	HTTP   HTTPConfig   `json:"http"`
+}
+
+// HTTPConfig 是 HTTP 层行为（目前只有 CORS 白名单）。
+// 本机来源（127.0.0.1 / localhost / [::1]，任意端口）永远放行，不用配；
+// 需要让别的源（例如局域网里的调试页）访问时再列在这里。
+type HTTPConfig struct {
+	CORSOrigins []string `json:"cors_origins"`
 }
 
 // Default 返回带默认值的配置（供 Load 与测试复用）。

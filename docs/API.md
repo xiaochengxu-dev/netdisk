@@ -12,6 +12,9 @@
   值可以只写 `host:port`（按 `http` 处理），也可以带 `/api`；前端统一规范成 `<base>/api`。
 - 插件形态（推荐）：`xdrive-server -web <前端目录>` 让同一个进程既发前端又发 API，
   直接打开 `http://127.0.0.1:13002/` 即可，**同源**、不需要 CORS，也不受「https 页面不能访问本机 http」限制。
+- CORS（可选）：本机来源（`127.0.0.1` / `localhost` / `[::1]`，任意端口）默认放行；
+  其它源需要写进 `config.json` 的 `http.cors_origins`。CORS 只决定浏览器能不能读响应，**不放宽鉴权**。
+  跨源时前端会自动用 `credentials: "include"` 带 Cookie（会话 Cookie 是 `SameSite=Strict`，跨站仍会被浏览器拦，属预期）。
 - 所有请求/响应 `Content-Type: application/json; charset=utf-8`，**上传/下载/ZIP 除外**。
 - 路径：**一律以 `/` 开头、以 `/` 结尾表示目录**（文件不带尾斜杠）。
   - 根目录 = `/`；子目录 `/docs/`；文件 `/docs/a.txt`。

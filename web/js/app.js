@@ -1800,6 +1800,12 @@
         showLogin("");
         return;
       }
+      // 404 = 这个源上根本没有 /api（纯静态站，例如云端没有后端），不是"离线"。
+      // 别掉进只读主视图，否则界面显示「存储服务出错」，用户完全不知道该去装插件。
+      if (err && Number(err.status) === 404) {
+        showLogin(backendHint(err));
+        return;
+      }
       // 离线/连不上服务器：不拦在登录页，用本地缓存进主视图（只读）
       if (err && (err.code === "EOFFLINE" || err.code === "EIO")) {
         S.set({

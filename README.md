@@ -120,17 +120,28 @@ deploy/          mf01 vhost、systemd unit、安装脚本、配置模板
 tools/           本地服务、门禁、mock API、部署兜底
 ```
 
+## 部署形态（2026-12 起）
+
+| 形态 | 谁在跑 | 怎么打开 |
+|---|---|---|
+| **插件（推荐）** | 本机 `xdrive-server -web <前端目录>`，同一个二进制既发 API 又发前端 | `http://127.0.0.1:13002/`（同源，登录即用） |
+| 云端静态页 | 香港只发前端（`https://netdisk.xiaochengxu.dev`） | 需要本机插件：登录页「后端服务地址…」指向本机，或直接用插件地址打开 |
+| 服务器托管（旧） | mf01 `xdrive.service` + SeaweedFS | 需要香港把 `/api/`、`/s/` 反代回 mf01（当前没有开） |
+
+> 细节与截图见 [docs/PLUGIN.md](docs/PLUGIN.md)；为什么 https 页面不能直接连本机 http 也写在那里。
+
 ## 在 XShell 里装
 
 浏览器打开线上地址 → 地址栏「安装」；或在 XShell 托盘面板「安装应用」填 `https://netdisk.xiaochengxu.dev/`，
 批准 `net.download` / `fs.dir.request` 两项权限。壳内批量下载会走 `net.download` 落盘。
 
 - **卸载 ≠ 删文件**：壳卸载只清本机（权限、保存目录授权、Cookie/localStorage、WebView2 分区），
-  **mf01 上的文件一个都不会少**；重装后登录即可看到全部内容。
-- **壳侧更新要手点**：`manifest` 变了（例如将来新增权限）不会自动通知，需要面板 → 云匣 → 「检查更新」。
-  站点自身的更新（build-id + Service Worker）是全自动的。
+  **数据在你配的存储上，一个都不会少**；重装后登录即可看到全部内容。
+- **壳侧更新会自动查**：v0.4.1 起壳在启动 5 分钟后、之后每 24h 拉一次 manifest；
+  只有「新增权限/hosts 变化」才会在应用图标上打强调色点，点「检查更新」走重审批。
+- 站点自身的更新（build-id + Service Worker）是全自动的。
 
-> 为什么网盘不是 XShell 插件：见 [docs/ARCHITECTURE.md §1](docs/ARCHITECTURE.md)。
+> 为什么网盘是「远程 PWA + 可选本机插件」而不是壳内嵌应用：见 [docs/ARCHITECTURE.md §1](docs/ARCHITECTURE.md)。
 > 安装/配置/更新/卸载/插件/本地扩展的完整用户故事：见 [docs/XSHELL-APP-LIFECYCLE.md](docs/XSHELL-APP-LIFECYCLE.md)；
 > 本地扩展（`svc.local` + `svc.localhost`）与端口治理：见 [docs/XSHELL-LOCAL-APP.md](docs/XSHELL-LOCAL-APP.md)。
 

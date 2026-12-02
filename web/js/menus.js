@@ -330,13 +330,16 @@
             var input = global.document.getElementById("xdBackendInput");
             var value = input ? String(input.value || "").trim() : "";
             if (!value) { backendMsg("请填服务器地址，或点「恢复默认（同源）」"); return; }
-            if (!/^https?:\/\//i.test(value) && value.charAt(0) !== "/") {
-              backendMsg("地址要以 http / https 开头（例如本机 127.0.0.1:13002）");
+            // 接受三种写法：完整 URL、同源前缀 /、以及「host:port」（本机插件最常见）
+            var looksOk = /^https?:\/\//i.test(value) || value.charAt(0) === "/" ||
+              /^[a-z0-9.\-]+(:\d+)?$/i.test(value);
+            if (!looksOk) {
+              backendMsg("地址要像 127.0.0.1:13002（本机插件）或以 https 开头的完整网址");
               return;
             }
-            if (cfg.setApiBase) cfg.setApiBase(value);
-            backendMsg("已保存，正在重连…", true);
-            reloadApp("后端地址已更新");
+            var saved = cfg.setApiBase ? cfg.setApiBase(value) : value;
+            backendMsg("已保存：" + saved + "（正在重连…）", true);
+            reloadApp("后端地址已更新", 1400);
           }
         }
       ]
@@ -376,9 +379,9 @@
     });
   }
 
-  function reloadApp(message) {
+  function reloadApp(message, delayMs) {
     if (XD.menus && XD.menus.toast) XD.menus.toast(message, { type: "success" });
-    global.setTimeout(function () { global.location.reload(); }, 350);
+    global.setTimeout(function () { global.location.reload(); }, delayMs || 350);
   }
 
   function showAbout() {
