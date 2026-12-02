@@ -61,6 +61,7 @@
 <script src="../js/download.js"></script>
 <script src="../js/preview.js"></script>
 <script src="../js/app.js"></script>
+<script src="../js/navfx.js"></script>
 
 <script>
 /* 自检台：把可以被纯逻辑验证的交互全部钉死。
@@ -302,6 +303,34 @@
     assertOk(XD.fileicons.svg("folder", 20).indexOf("<svg") === 0, "svg() 必须返回内联 SVG");
     assertOk(XD.listview.iconHtml({ name: "..", isDir: true, isParent: true }).indexOf("xd-ficon") > 0,
       "父级行必须用彩色图标渲染");
+  });
+
+  /* ==================================================================
+   * 3.6 目录切换的误点击防护（navfx）
+   * ================================================================== */
+  test("目录切换：揭盖后主动单击放行，双击/三击的续击被拦", function () {
+    var fx = XD.navfx;
+    assertOk(fx && typeof fx.isBlocked === "function", "navfx 必须已加载");
+    var savedSettle = fx.state.settleUntil;
+    var savedMulti = fx.state.multiUntil;
+    try {
+      var now = Date.now();
+      /* 揭盖后 180ms：一律拦（落点可能是刚换上的新内容） */
+      fx.state.settleUntil = now + 1000;
+      fx.state.multiUntil = now + 1000;
+      assertOk(fx.isBlocked({ type: "mousedown", detail: 1 }), "settle 窗口内单击也要拦");
+      /* 过了 settle：主动单击放行，但双击/三击的续击继续拦 */
+      fx.state.settleUntil = now - 1;
+      assertOk(!fx.isBlocked({ type: "mousedown", detail: 1 }), "settle 结束后主动单击应放行");
+      assertOk(fx.isBlocked({ type: "mousedown", detail: 2 }), "续击（detail>=2）应拦");
+      assertOk(fx.isBlocked({ type: "dblclick", detail: 2 }), "双击打开应拦");
+      /* 多击窗口过后，全部放行 */
+      fx.state.multiUntil = now - 1;
+      assertOk(!fx.isBlocked({ type: "dblclick", detail: 2 }), "多击窗口过后应放行");
+    } finally {
+      fx.state.settleUntil = savedSettle;
+      fx.state.multiUntil = savedMulti;
+    }
   });
 
   /* ==================================================================

@@ -78,6 +78,22 @@
 - ✅ 间距口径对齐资源管理器：列表行高 34 → **32**、列头 30 → **28**、网格单元 148×150 → **124×112**、单元缝 10 → **8**、列宽 158/118/96 → **144/108/88**、图标与名称 gap 8 → **6**；网格布局坐标统一由 JS 的 8px `PAD` 决定（CSS 不再叠加内边距，左右上下一致）。
 - 后续可继续贴 Windows 的地方（按性价比排序）：列宽可拖拽、缩略图尺寸档位（小/中/大图标）、工具栏「查看/排序」合并成菜单、地址栏做成胶囊分段、明暗跟随系统。
 
+### 5.1 目录切换过渡与误点击防护
+
+目录切换通常在几十毫秒内完成，双击文件夹后手快的第三下（或慢一点的第二下）很容易落在**刚换上来**的新内容上，
+比如「..」行下面第一个文件夹 —— 误开、误选。这轮加了三层：
+
+| 层 | 行为 | 时长（默认动效） |
+|---|---|---|
+| 渐出 | `state.loading` 变 true：旧列表压到 45% 并淡出，顶部工具条下沿出现 2px 加载条 | `--d-fast`（120ms） |
+| 停留 | 至少停 **160ms** 再揭盖，避免「一闪而过」看不出切换 | 160ms |
+| 渐入 | 数据进 state、视图重绘后的下一拍揭盖：去掉压暗，新内容淡入 | `--d-fast`（120ms） |
+| 误点防护 | 加载期保护层挡住全部点击；揭盖后 **180ms** 内全部拦，**500ms** 内「续击」（`detail>=2` / `dblclick`）继续拦 | — |
+
+实现上没动 `app.js`：新增 `web/js/navfx.js`（订阅 `XD.state` 的 `loading` 翻转 + 注入保护层 + 捕获阶段拦事件）
+与 `web/css/navfx.css`（只消费 XUI 令牌；`data-motion="reduced"` 时过渡近似瞬时、加载条改静态）。
+`tools/mock-api.mjs --list-delay 3000` 可以稳定复现加载态，自检台新增 `navfx.isBlocked` 三种时间窗的断言。
+
 ## 6. 参考 music-player 的部分（第 0 条）
 
 | music-player 的做法 | 网盘是否采用 | 原因 |
@@ -98,6 +114,8 @@
 - `web/js/config.js`：间距常量（行高 / 网格单元 / 缝）向资源管理器口径收拢。
 - `web/index.html` / `web/test/selftest.html`：加载新模块。
 - `web/css/app.css`：图标尺寸、`.is-parent`、网格去掉缩略图底板、行高与列宽收紧。
+- `web/js/navfx.js` + `web/css/navfx.css`（新）：目录切换的压暗/加载条/淡入 + 误点击防护。
+- `web/index.html` / `web/sw.js`：加载并预缓存 `navfx`；`tools/mock-api.mjs` 加 `--list-delay`。
 - `tools/precompress-web.js`（新）+ `.gitignore` + `tools/deploy.ps1` + webhook `projects/netdisk.sh`：预压缩接入发布。
 - `deploy/xiaozhai/90-netdisk.conf`：预压缩口径 + `gzip_comp_level 5` + `*.gz` deny。
 
