@@ -1062,6 +1062,23 @@
 
     renderEmpty(null);
     var isList = state.mode === "list" || state.view === "trash";
+
+    /* 「..」上一级行：只在「我的云盘」的非根目录出现（搜索/回收站/最近没有层级意义） */
+    var parentEntry = null;
+    if (state.view === "files" && state.path !== "/") {
+      parentEntry = {
+        path: U.parent(state.path),
+        name: "..",
+        isDir: true,
+        isParent: true,
+        kind: "folder",
+        size: null,
+        mtime: ""
+      };
+    }
+    XD.listview.setParent(parentEntry);
+    XD.gridview.setParent(parentEntry);
+
     if (list) list.hidden = !isList;
     if (grid) grid.hidden = isList;
 
@@ -1470,6 +1487,7 @@
       selBox: $("selBox"),
       content: $("content"),
       onOpen: function (entry) { open(entry); },
+      onUp: up,
       onContextMenu: openEntryMenu,
       onBackgroundContextMenu: openBackgroundMenu
     });
@@ -1478,6 +1496,7 @@
       container: $("gridView"),
       selBox: $("selBox"),
       onOpen: function (entry) { open(entry); },
+      onUp: up,
       onContextMenu: openEntryMenu,
       onBackgroundContextMenu: openBackgroundMenu
     });

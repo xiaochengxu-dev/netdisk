@@ -63,12 +63,12 @@
     SEARCH_DEBOUNCE: 320,
     TEXT_MAX: 1024 * 1024,
 
-    /** 交互常量。 */
-    ROW_HEIGHT: 34,
-    ROW_HEIGHT_COMPACT: 30,
-    GRID_CELL_W: 148,
-    GRID_CELL_H: 150,
-    GRID_GAP: 10,
+    /** 交互常量（间距口径对齐资源管理器：行高 32、网格单元 124×112、缝 8）。 */
+    ROW_HEIGHT: 32,
+    ROW_HEIGHT_COMPACT: 28,
+    GRID_CELL_W: 124,
+    GRID_CELL_H: 112,
+    GRID_GAP: 8,
     OVERSCAN: 8,
     TOAST_MS: 3200,
     NAV_DEBOUNCE: 40,

@@ -52,6 +52,7 @@
 <script src="../js/state.js"></script>
 <script src="../js/selection.js"></script>
 <script src="../js/host.js"></script>
+<script src="../js/fileicons.js"></script>
 <script src="../js/listview.js"></script>
 <script src="../js/gridview.js"></script>
 <script src="../js/upload.js"></script>
@@ -280,6 +281,27 @@
     eq(ab, -ba, "compare(a,b) 应为 -compare(b,a)");
     assertOk(ab !== 0, "同名不同路径必须有确定顺序");
     assertOk(XD.listview.compare(a, a, { field: "name", dir: "asc" }) === 0);
+  });
+
+  /* ==================================================================
+   * 3.5 文件类型图标（Windows 风格）与「..」父级行
+   * ================================================================== */
+  test("图标：类型 → 有色图标，「..」行单独一个", function () {
+    eq(XD.listview.iconFor({ name: "..", isDir: true, isParent: true, kind: "folder" }), "folderParent");
+    eq(XD.listview.iconFor(E("某目录", true)), "folder");
+    eq(XD.listview.iconFor({ name: "报告.pdf", kind: "pdf" }), "filePdf");
+    eq(XD.listview.iconFor({ name: "表.xlsx", kind: "office" }), "fileSheet");
+    eq(XD.listview.iconFor({ name: "片子.mp4", kind: "video" }), "fileVideo");
+    eq(XD.listview.iconFor({ name: "歌.mp3", kind: "audio" }), "fileAudio");
+    eq(XD.listview.iconFor({ name: "包.zip", kind: "archive" }), "fileArchive");
+    eq(XD.listview.iconFor({ name: "说明.md", kind: "markdown" }), "fileMarkdown");
+    eq(XD.listview.iconFor({ name: "main.go", kind: "text" }), "fileCode");
+    eq(XD.listview.iconFor({ name: "随手记.txt", kind: "text" }), "fileText");
+    eq(XD.listview.iconFor({ name: "未知.xyz" }), "file");
+    assertOk(XD.fileicons.has("folderParent"), "图标集里必须有 folderParent");
+    assertOk(XD.fileicons.svg("folder", 20).indexOf("<svg") === 0, "svg() 必须返回内联 SVG");
+    assertOk(XD.listview.iconHtml({ name: "..", isDir: true, isParent: true }).indexOf("xd-ficon") > 0,
+      "父级行必须用彩色图标渲染");
   });
 
   /* ==================================================================

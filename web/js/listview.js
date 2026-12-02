@@ -77,28 +77,46 @@
 
   /* ---------------- 图标 ---------------- */
 
+  /* 代码类扩展名：文本文件里这些用「代码页」图标（Windows 也是这么分的） */
+  var CODE_EXTS = {
+    js: 1, mjs: 1, cjs: 1, ts: 1, jsx: 1, tsx: 1, vue: 1, json: 1,
+    css: 1, scss: 1, less: 1, html: 1, htm: 1, xml: 1,
+    py: 1, go: 1, rs: 1, java: 1, c: 1, h: 1, cpp: 1, hpp: 1, cs: 1,
+    sql: 1, sh: 1, bash: 1, ps1: 1, bat: 1, cmd: 1, yml: 1, yaml: 1, toml: 1
+  };
+
   function iconFor(entry) {
     var kind = F.kindOf(entry);
-    if (kind === "folder") return "folder";
-    if (kind === "image") return "image";
-    if (kind === "video") return "film";
-    if (kind === "audio") return "waveform";
-    if (kind === "pdf") return "fileText";
-    if (kind === "markdown") return "fileText";
-    if (kind === "text") return "fileText";
-    if (kind === "archive") return "layers";
-    if (kind === "office") return "fileText";
-    if (kind === "code") return "code";
+    if (kind === "folder") return entry && entry.isParent ? "folderParent" : "folder";
+    if (kind === "image") return "fileImage";
+    if (kind === "video") return "fileVideo";
+    if (kind === "audio") return "fileAudio";
+    if (kind === "pdf") return "filePdf";
+    if (kind === "archive") return "fileArchive";
+    if (kind === "markdown") return "fileMarkdown";
+    if (kind === "office") {
+      var officeExt = U.ext(entry && entry.name);
+      if (officeExt === "xls" || officeExt === "xlsx" || officeExt === "xlsm" || officeExt === "csv") return "fileSheet";
+      if (officeExt === "ppt" || officeExt === "pptx") return "fileSlide";
+      return "fileDoc";
+    }
+    if (kind === "text") return CODE_EXTS[U.ext(entry && entry.name)] ? "fileCode" : "fileText";
     return "file";
   }
 
   function iconClass(entry) {
+    if (entry && entry.isParent) return "is-parent";
     if (entry && entry.isDir) return "is-folder";
     return "is-" + F.kindOf(entry);
   }
 
   function iconHtml(entry, size) {
-    return '<span class="xd-ico ' + iconClass(entry) + '">' + U.icon(iconFor(entry), size || 17) + "</span>";
+    var px = size || 20;
+    var name = iconFor(entry);
+    var inner = XD.fileicons
+      ? XD.fileicons.svg(name, px)
+      : U.icon(name === "folderParent" ? "folder" : "file", px);
+    return '<span class="xd-ico ' + iconClass(entry) + '">' + inner + "</span>";
   }
 
   /* ---------------- 视图 ---------------- */
@@ -112,11 +130,24 @@
 
   var rows = [];
   var viewKind = "files";
+  var parentRow = null;      // 合成条目：「..」上一级（不属于 entries，也不进选择集）
+  var lastParentNav = 0;
+  var suppressUntil = 0;     // 「..」导航后的短暂窗口：双击的第二下不要落到新页面的行上
   var handlers = {
     onOpen: null,
+    onUp: null,
     onContextMenu: null,
     onBackgroundContextMenu: null
   };
+
+  /** 设置/清空「..」行；只在「我的云盘」的非根目录给值。 */
+  function setParent(entry) {
+    parentRow = entry || null;
+  }
+
+  function padRows() {
+    return parentRow ? 1 : 0;
+  }
 
   function rowHeight() {
     return CFG.ROW_HEIGHT;
@@ -170,6 +201,30 @@
     return cls;
   }
 
+  /** 「..」行：不可多选、不可拖拽，单击/双击都直接回上一级。 */
+  function parentRowHtml(h) {
+    return '<div class="xui-vlist-row xd-row is-parent is-dir" role="option" aria-selected="false"' +
+      ' data-parent="1" data-drop="' + escapeA(parentRow.path) + '" draggable="false" style="height:' + h +
+      'px;top:0px">' +
+      '<span class="xd-cell xd-cell-name xd-cell-mergestart">' + iconHtml(parentRow) +
+      '<span class="xd-name" title="' + escapeA(parentRow.path) + '">..</span>' +
+      '<span class="xd-parent-hint">上一级</span></span>' +
+      '<span class="xd-cell xd-cell-mtime">—</span>' +
+      '<span class="xd-cell xd-cell-type">文件夹</span>' +
+      '<span class="xd-cell xd-cell-size">—</span></div>';
+  }
+
+  function openParent() {
+    if (!parentRow || typeof handlers.onUp !== "function") return;
+    /* 双击会先发两次 click：加一个短窗口，避免一次点击发起两次目录请求 */
+    var now = Date.now();
+    if (now - lastParentNav < 700) return;
+    lastParentNav = now;
+    /* 导航后列表会换成上一级的内容：双击的第二下别落成「打开某个文件夹」 */
+    suppressUntil = now + 700;
+    handlers.onUp();
+  }
+
   function render(nextRows, kind) {
     if (!refs.container) return;
     if (kind) viewKind = kind;
@@ -177,6 +232,8 @@
     var state = XD.state.get();
     var sel = selectedMap();
     var h = rowHeight();
+    var pad = padRows();
+    var view = parentRow ? [parentRow].concat(rows) : rows;
 
     var spacer = refs.container.querySelector(".xui-vlist-spacer");
     if (!spacer) {
@@ -187,22 +244,27 @@
     var skeleton = refs.container.querySelector(".xd-skeleton-list");
     if (skeleton && skeleton.parentNode) skeleton.parentNode.removeChild(skeleton);
     refs.container.style.overflow = "";
-    spacer.style.height = rows.length * h + "px";
+    spacer.style.height = view.length * h + "px";
 
     var scrollTop = refs.container.scrollTop;
     var viewH = refs.container.clientHeight || 400;
     var overscan = CFG.OVERSCAN;
     var start = Math.max(0, Math.floor(scrollTop / h) - overscan);
-    var end = Math.min(rows.length, Math.ceil((scrollTop + viewH) / h) + overscan);
+    var end = Math.min(view.length, Math.ceil((scrollTop + viewH) / h) + overscan);
 
     var html = "";
     for (var i = start; i < end; i += 1) {
-      var item = rows[i];
+      if (pad && i === 0) {
+        html += parentRowHtml(h);
+        continue;
+      }
+      var item = view[i];
+      var index = i - pad;
       var dropAttr = item.isDir
         ? ' data-dir="1" data-drop="' + escapeA(item.path) + '"'
         : "";
       html += '<div class="' + rowClass(item, sel, state) + '" role="option" aria-selected="' +
-        (sel[item.path] ? "true" : "false") + '" data-index="' + i + '" data-path="' +
+        (sel[item.path] ? "true" : "false") + '" data-index="' + index + '" data-path="' +
         escapeA(item.path) + '"' + dropAttr + ' draggable="true" style="height:' + h +
         "px;top:" + i * h + 'px">' + cellsHtml(item, sel) + "</div>";
     }
@@ -219,6 +281,7 @@
     var nodes = refs.container.querySelectorAll(".xd-row");
     for (var i = 0; i < nodes.length; i += 1) {
       var path = nodes[i].getAttribute("data-path");
+      if (!path) continue;    /* 「..」行没有 data-path，不参与选择态 */
       var on = !!sel[path];
       nodes[i].classList.toggle("is-selected", on);
       nodes[i].classList.toggle("is-cursor", state.cursor === path);
@@ -244,7 +307,7 @@
     if (idx < 0) return false;
     var h = rowHeight();
     var viewH = refs.container.clientHeight || 400;
-    var top = idx * h;
+    var top = (idx + padRows()) * h;
     if (top < refs.container.scrollTop || top + h > refs.container.scrollTop + viewH) {
       refs.container.scrollTop = Math.max(0, top - Math.floor(viewH / 2) + Math.floor(h / 2));
     }
@@ -378,6 +441,8 @@
       var onRow = ev.target.closest && ev.target.closest(".xd-row");
       if (!onRow) return;
       if (ev.button !== 0) return;
+      if (Date.now() < suppressUntil) return;
+      if (onRow.getAttribute("data-parent")) return;   /* 「..」行不参与选择 */
       var idx = Number(onRow.getAttribute("data-index"));
       var item = rowAt(idx);
       if (!item) return;
@@ -392,9 +457,21 @@
       container.focus({ preventScroll: true });
     });
 
+    /* 「..」行：单击即回上一级（双击会连发两次 click，openParent 里有去抖） */
+    container.addEventListener("click", function (ev) {
+      var node = ev.target.closest && ev.target.closest("[data-parent]");
+      if (!node) return;
+      openParent();
+    });
+
     container.addEventListener("dblclick", function (ev) {
       var node = ev.target.closest && ev.target.closest(".xd-row");
       if (!node) return;
+      if (Date.now() < suppressUntil) return;
+      if (node.getAttribute("data-parent")) {
+        openParent();
+        return;
+      }
       var item = rowAt(Number(node.getAttribute("data-index")));
       if (item && typeof handlers.onOpen === "function") handlers.onOpen(item);
     });
@@ -402,6 +479,12 @@
     container.addEventListener("contextmenu", function (ev) {
       var node = ev.target.closest && ev.target.closest(".xd-row");
       ev.preventDefault();
+      if (node && node.getAttribute("data-parent")) {
+        if (typeof handlers.onBackgroundContextMenu === "function") {
+          handlers.onBackgroundContextMenu(ev.clientX, ev.clientY);
+        }
+        return;
+      }
       if (!node) {
         if (typeof handlers.onBackgroundContextMenu === "function") {
           handlers.onBackgroundContextMenu(ev.clientX, ev.clientY);
@@ -471,7 +554,12 @@
       selBox: refs.selBox,
       count: function () { return rows.length; },
       rectOf: function (i) {
-        return { x: 0, y: i * rowHeight(), w: container.scrollWidth || container.clientWidth || 600, h: rowHeight() };
+        return {
+          x: 0,
+          y: (i + padRows()) * rowHeight(),
+          w: container.scrollWidth || container.clientWidth || 600,
+          h: rowHeight()
+        };
       },
       order: function () { return XD.state.order(); }
     });
@@ -483,6 +571,7 @@
     refs.selBox = options.selBox;
     refs.content = options.content;
     handlers.onOpen = options.onOpen || null;
+    handlers.onUp = options.onUp || null;
     handlers.onContextMenu = options.onContextMenu || null;
     handlers.onBackgroundContextMenu = options.onBackgroundContextMenu || null;
     bind();
@@ -498,6 +587,7 @@
     paintSelection: paintSelection,
     scrollToPath: scrollToPath,
     setViewKind: setViewKind,
+    setParent: setParent,
     iconFor: iconFor,
     iconClass: iconClass,
     iconHtml: iconHtml,

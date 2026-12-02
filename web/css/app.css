@@ -302,8 +302,8 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s-3);
-  min-height: 38px;
-  padding: var(--s-1) var(--s-3);
+  min-height: 36px;
+  padding: var(--s-1) var(--s-2-5);
   background: var(--bg-elev-1);
   border-bottom: 1px solid var(--line);
 }
@@ -331,7 +331,7 @@
 }
 
 .xd-content {
-  --xd-cols: minmax(0, 1fr) 158px 118px 96px;
+  --xd-cols: minmax(0, 1fr) 144px 108px 88px;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -341,11 +341,11 @@
 }
 
 .xd-content.is-search {
-  --xd-cols: minmax(0, 1.1fr) minmax(0, 1.4fr) 132px 96px;
+  --xd-cols: minmax(0, 1.1fr) minmax(0, 1.4fr) 126px 88px;
 }
 
 .xd-content.is-trash {
-  --xd-cols: minmax(0, 1fr) minmax(0, 1.2fr) 132px 96px;
+  --xd-cols: minmax(0, 1fr) minmax(0, 1.2fr) 126px 88px;
 }
 
 /* 列头 */
@@ -353,10 +353,10 @@
   flex: none;
   display: grid;
   grid-template-columns: var(--xd-cols);
-  gap: var(--s-2);
+  gap: var(--s-1-5);
   align-items: center;
-  height: 30px;
-  padding: var(--s-0) var(--s-3);
+  height: 28px;
+  padding: var(--s-0) var(--s-2-5);
   border-bottom: 1px solid var(--line);
   background: var(--bg-elev-1);
   font-size: var(--t-micro-size);
@@ -429,9 +429,9 @@
 .xd-row {
   display: grid;
   grid-template-columns: var(--xd-cols);
-  gap: var(--s-2);
+  gap: var(--s-1-5);
   align-items: center;
-  padding: var(--s-0) var(--s-3);
+  padding: var(--s-0) var(--s-2-5);
   border-bottom: 1px solid transparent;
   border-radius: 0;
   cursor: default;
@@ -483,14 +483,14 @@
 .xd-cell-name {
   display: flex;
   align-items: center;
-  gap: var(--s-2);
+  gap: var(--s-1-5);
   color: var(--text-1);
 }
 
 .xd-cell-mergestart {
   display: flex;
   align-items: center;
-  gap: var(--s-2);
+  gap: var(--s-1-5);
   min-width: 0;
 }
 
@@ -520,10 +520,19 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
   flex: none;
+  line-height: 0;
   color: var(--text-3);
+}
+
+.xd-ico > svg {
+  display: block;
+}
+
+/* 彩色类型图标（fileicons.js）：自身带语义色，不跟随文字色 */
+.xd-ficon {
+  display: block;
+  pointer-events: none;
 }
 
 .xd-ico.is-folder {
@@ -560,6 +569,33 @@
   color: var(--info);
 }
 
+/* 「..」上一级行：不可选中，点了就回去 */
+.xd-row.is-parent,
+.xd-grid-cell.is-parent {
+  cursor: pointer;
+}
+
+.xd-row.is-parent .xd-cell,
+.xd-grid-cell.is-parent .xd-grid-name {
+  color: var(--text-3);
+}
+
+.xd-row.is-parent .xd-name {
+  color: var(--text-2);
+  font-weight: var(--t-weight-medium);
+}
+
+.xd-parent-hint {
+  margin-left: var(--s-1);
+  padding: 0 var(--s-1-5);
+  border-radius: var(--r-pill);
+  background: var(--bg-elev-3);
+  color: var(--text-3);
+  font-size: var(--t-micro-size);
+  line-height: var(--t-micro-lh);
+  white-space: nowrap;
+}
+
 /* 网格 */
 .xd-grid {
   position: absolute;
@@ -567,7 +603,8 @@
   overflow-y: auto;
   overflow-x: hidden;
   outline: none;
-  padding: var(--s-2) var(--s-1);
+  /* 单元格坐标由 JS 的 PAD 统一给（8px），这里不再叠加内边距，左右上下才一致 */
+  padding: 0;
 }
 
 .xd-grid:focus-visible {
@@ -585,8 +622,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: var(--s-1);
-  padding: var(--s-2);
+  gap: var(--s-0-5);
+  padding: var(--s-1-5);
   border-radius: var(--r-md);
   border: 1px solid transparent;
   cursor: default;
@@ -632,6 +669,11 @@
   height: 100%;
   object-fit: cover;
   display: block;
+}
+
+/* 非图片条目不要缩略图底板（资源管理器里文件夹/文档就是「图标 + 名字」） */
+.xd-grid-thumb.is-flat {
+  background: transparent;
 }
 
 .xd-grid-name {
