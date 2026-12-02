@@ -1,6 +1,6 @@
 [Unit]
 Description=云匣 XDrive 每日快照（SeaweedFS 数据 + 分享记录 + 配置）
-Documentation=https://netdisk.xiaozhai.dev
+Documentation=https://netdisk.xiaochengxu.dev
 After=network-online.target
 
 [Service]

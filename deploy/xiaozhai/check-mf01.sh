@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 # check-mf01.sh — 云匣 XDrive 线上健康巡检（只读，不改任何东西）
 #
-# 用法（在 mf01 上）：bash ~/xdrive/check-mf01.sh [--site https://netdisk.xiaozhai.dev]
+# 用法（在 mf01 上）：bash ~/xdrive/check-mf01.sh [--site https://netdisk.xiaochengxu.dev]
 # 退出码 0 = 全部通过；1 = 有 FAIL。
 set -uo pipefail
 
-SITE="https://netdisk.xiaozhai.dev"
+SITE="https://netdisk.xiaochengxu.dev"
 PORT="${XDRIVE_PORT:-13002}"
+# 允许覆盖：check-mf01.sh --site https://netdisk.xiaozhai.dev（旧域别名仍然有效）
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --site) SITE="${2:?--site 需要 URL}"; shift 2 ;;
+    *) shift ;;
+  esac
+done
 HOME_DIR="${HOME:-/home/boyce}"
 ROOT="$HOME_DIR/xdrive"
 CONF="$HOME_DIR/.config/xdrive/config.json"
