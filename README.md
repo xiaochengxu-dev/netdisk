@@ -91,7 +91,7 @@ $p = '你的密码'; ( [BitConverter]::ToString( [Security.Cryptography.SHA256]:
 ```text
 server/          Go 服务端（纯 stdlib；cmd/xdrive + internal/{api,auth,config,driver,model,pathutil}）
 web/             纯静态前端（index.html + js/*.js + css/app.css + vendor/xui + sw.js + manifest）
-docs/            架构决策 / API 契约 / XShell 本机应用协议
+docs/            架构决策 / API 契约 / XShell 应用生命周期 / 本地扩展与端口治理
 deploy/          mf01 vhost、systemd unit、安装脚本、配置模板
 tools/           本地服务、门禁、mock API、部署兜底
 ```
@@ -99,10 +99,16 @@ tools/           本地服务、门禁、mock API、部署兜底
 ## 在 XShell 里装
 
 浏览器打开线上地址 → 地址栏「安装」；或在 XShell 托盘面板「安装应用」填 `https://netdisk.xiaozhai.dev/`，
-批准 `net.download` / `fs.dir.request` / `notify` 三项权限。壳内批量下载会走 `net.download` 落盘。
+批准 `net.download` / `fs.dir.request` 两项权限。壳内批量下载会走 `net.download` 落盘。
+
+- **卸载 ≠ 删文件**：壳卸载只清本机（权限、保存目录授权、Cookie/localStorage、WebView2 分区），
+  **mf01 上的文件一个都不会少**；重装后登录即可看到全部内容。
+- **壳侧更新要手点**：`manifest` 变了（例如将来新增权限）不会自动通知，需要面板 → 云匣 → 「检查更新」。
+  站点自身的更新（build-id + Service Worker）是全自动的。
 
 > 为什么网盘不是 XShell 插件：见 [docs/ARCHITECTURE.md §1](docs/ARCHITECTURE.md)。
-> 本机服务的「无端口」方案（`https://<app>.localhost` 自定义协议）见 [docs/XSHELL-LOCAL-APP.md](docs/XSHELL-LOCAL-APP.md)。
+> 安装/配置/更新/卸载/插件/本地扩展的完整用户故事：见 [docs/XSHELL-APP-LIFECYCLE.md](docs/XSHELL-APP-LIFECYCLE.md)；
+> 本地扩展（`svc.local` + `svc.localhost`）与端口治理：见 [docs/XSHELL-LOCAL-APP.md](docs/XSHELL-LOCAL-APP.md)。
 
 ## License
 

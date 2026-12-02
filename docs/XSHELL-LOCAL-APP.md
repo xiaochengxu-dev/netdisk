@@ -1,146 +1,53 @@
-# XShell 本机应用协议（`local.app`）· 能力契约 v0 草案
+# 本地扩展与端口治理（网盘视角）· 现状订正版
 
-> 解决的问题：**本机跑的服务不该让用户去记 `localhost:8080`，也不该跟别的软件抢端口。**
-> 相关：`docs/xshell-v0-设计与实施计划.md` §桥（不开端口）、`docs/xshell-v0.2-能力契约.md` §自定义协议、
-> `docs/xshell-v0.3-网络出口与文件下载能力设计.md` §4.2（禁 `localhost` / IP 直连）。
-> 本文件是 **v0.4 的实现契约草案**，落地后回填「实现偏差」。
+> **本文订正 2026-12-02 早先的一版草案。** 早先我以为壳只有「自定义协议」这一条路，于是设计了
+> `<app>.localhost` 每应用一协议。实际读代码后发现 **XShell v0.4 已经落地了更简单的一套**：
+> `svc.localhost/<service_id>` + `svc.*` 能力（`src/service.rs`，工作区已实现、**尚未发版**）。
+> 完整生命周期见 [XSHELL-APP-LIFECYCLE.md](./XSHELL-APP-LIFECYCLE.md)。这里只留「网盘该怎么办」。
 
 ---
 
-## 1. 现状与三个真实痛点
+## 1. 壳已实现的事实（v0.4，工作区）
 
-| 痛点 | 具体表现 |
+| 项 | 事实 |
 |---|---|
-| **端口冲突** | 音源引擎 `music-dl.exe web` 默认 `localhost:8080/music`；别人的软件、上一次没退干净的进程、`scs` 之类随时会占。换端口就得改页面配置，页面配置又硬编码在文档里。 |
-| **名字不稳定** | `localhost` 与 `127.0.0.1` 在 WebView2 里是**不同 origin**（Cookie、localStorage、CSP 全不通）；用户手敲错了就白屏。 |
-| **壳明明禁止它** | v0.3 的 `net.fetch` 明确把 `localhost`、`*.localhost`、IP 直连列为 SSRF 红线 —— 页面**本来也不该**去连本地 HTTP。 |
+| 权限 | `svc.local`（可申请，必须在 manifest 声明、用户批准） |
+| 能力 | `svc.install` / `svc.start` / `svc.stop` / `svc.status` / `svc.forget` |
+| 端口 | 壳 `bind 127.0.0.1:0` 动态分配；应用只写 `{port}` 占位；**端口不进配置/日志/截图** |
+| 地址 | `https://svc.localhost/<service_id>`；`net.fetch` 内部改写为 `127.0.0.1:<port>` |
+| 安全 | 页面不能传 exe 路径（只能用户在系统文件框里选）；壳只存 `hash(exe+args+health)`；参数一变必须重新确认 |
+| 进程 | Windows Job 对象 `KILL_ON_JOB_CLOSE`（壳崩了进程也不会残留）；关应用 → `stop_app` |
+| 未做 | `svc` 自定义协议反代（`<audio src>` 这类走不通，目前只经 `net.fetch`）；按需启动/空闲停 |
 
-结论：**不要「开个端口让页面来连」，要「壳给页面一个协议入口」。**
+所以「本地引擎默认 8080 / 监听 0.0.0.0 / 端口冲突」这套问题，**在壳里已经被解决了**：
+用户不再记端口，引擎由壳挑端口拉起，地址是逻辑名。剩下的暴露面问题（引擎自己绑 `0.0.0.0`）壳无法替它改，
+只能靠上游 `--host` 或防火墙兜底（见 XShell 的 `docs/本地引擎托管与端口治理方案.md` §5/§7）。
 
-## 2. 壳已有的机制：自定义协议 = 无端口的安全上下文
+## 2. 网盘要不要用它？
 
-`media.open` 已经在用：
+**现在不要。** 网盘的每个功能在浏览器里都能完成：
 
-```
-host.media.open({path}) → { url: "https://music.localhost/m/<id>" }
-                            ↑ wry 把自定义协议 `music://` 重写为 `https://<scheme>.localhost/`
-                              必须 `WebViewBuilderExtWindows::with_https_scheme(true)`
-```
-
-| 维度 | 本地 HTTP 端口（现状） | 自定义协议（本方案） |
+| 功能 | 靠什么 | 需要本地扩展吗 |
 |---|---|---|
-| 端口 | 用户/文档里硬编码 8080，随时冲突 | **不存在**（WebView2 内部路由到壳的处理器） |
-| 冲突 | 有 | 无 |
-| origin | `http://localhost:8080`（明文、非安全上下文） | `https://<scheme>.localhost`（安全上下文，SW/PWA/混合内容都成立） |
-| SSRF | 页面可扫本机所有端口 | 只有壳注册过的那一个名字可达 |
-| 谁控制 | 用户手配 | 壳 |
+| 拖入上传 / 分片续传 | `fetch` + `POST /api/upload/*` | 否 |
+| 批量下载 | `POST /api/zip`（浏览器）/ `net.download`（壳） | 否 |
+| 预览 | `GET /api/download` + Range | 否 |
+| 本地文件夹双向同步 | 需要常驻读本地盘 + 监听变更 | **是**（这才是 `svc.local` 的用途） |
+| 端侧转码 / 离线缓存 | 需要本地 CPU/磁盘 | **是** |
 
-所以 `local.app` 做的事情只有一件：**把「本机进程」接到这个协议入口上**，端口退化成壳内部的实现细节。
+## 3. 真要做「本地加速器」时的最小接法
 
-## 3. 安全模型（先定这条，否则会变成「远程网页执行本地 exe」）
+1. 仓库里加 `cmd/xdrive-locald`（复用同一套 driver/存储代码，只做本地缓存与同步）；
+   启动约定：`xdrive-locald -p {port} --data <可写目录>`，`GET /health` 返回 200。
+2. 网盘 manifest 加 `"svc.local"`（会触发用户重新审批 → **提前一个版本在页内告知**）。
+3. 设置页加「本地加速器」块，按 music-player 的范式实现（`app.js` 里就是现成模板）：
+   - `svc.install {id, args:[...,"-p","{port}"], health:"/health"}` → 壳弹框选 exe → 应用存 `serviceExe`；
+   - `svc.start` → 拿 `baseUrl` → 客户端把它当"本地缓存优先"的后端地址；
+   - 停用/卸载 → `svc.stop` / `svc.forget`（**不删 exe**）。
+4. 降级：`host.has("svc.install")` 为假（老壳/浏览器）→ 隐藏该块，全部走远程 mf01。
 
-**远程 manifest 绝对不能指定本地可执行文件。** 那等于任何站点都能让壳跑任意程序。
+## 4. 结论
 
-三层约束：
-
-1. **用户绑定，不是站点声明**：本机可执行文件由用户在壳面板里手动选（`安装本机应用` → 选 exe），
-   壳记 `(app_id, exe_path, sha256, args, scheme)` 到 `shell.db` 的 `local_apps` 表。
-   文件指纹（sha256）一变 → 回到 `need-confirm`，与插件同款口径。
-2. **manifest 只声明「我要一个本机加速器」**：
-   ```json
-   "x_shell": {
-     "permissions": ["net.download", "fs.dir.request", "notify", "local.app"],
-     "local": { "scheme": "netdisk" }
-   }
-   ```
-   壳只把它当「期望」；没有对应绑定就回 `unbound`，页面自行降级到远程后端。
-3. **最小暴露面**：
-   - 子进程只绑 `127.0.0.1`（IPv4）+ 内核分配端口；
-   - 每次启动生成一次性 `XSHELL_LOCAL_TOKEN`（32B），壳↔进程全链路带 `Authorization: Bearer`；
-   - 进程环境里只注入 `XSHELL_LOCAL_TOKEN`、`XSHELL_APP_DATA`（= `<DataRoot>/apps/<app_id>/data`）、`XSHELL_PORT=0`，
-     **不注入 shell token、不注入其它 app 的任何东西**；
-   - 跨源访问用白名单：代理层只对「该 app 注册的 origin」回 CORS，其它 origin 一律 403。
-
-## 4. 生命周期
-
-```
-页面调 host.local.connect({scheme:"netdisk"})
-   ├─ 未绑定 → { ok:false, reason:"unbound" }（面板里给「绑定本机应用」入口）
-   ├─ 已绑定  → Spawn(exe, ["--local","--port","0","--data",dataRoot], env{token})
-   │            读子进程 stdout 首行握手 {"port":N,"ready":true}（≤10s，超时=启动失败）
-   │            记录 (pid, port, token, startedAt)，审计 local.start
-   ├─ 启动失败 → { ok:false, reason:"spawn-failed", detail }（含 stderr 末 20 行，脱敏）
-   └─ 成功    → { ok:true, url:"https://netdisk.localhost/", expiresAt }
-```
-
-- **空闲回收**：默认 10 分钟无请求 → `CTRL_BREAK`（Windows）→ 5s 不退 → kill；审计 `local.stop`。
-- **窗口关闭 / 卸载 app / 壳退出**：立即回收；壳退出前等 3s 后强杀（避免僵尸）。
-- **单实例**：同一 app 只允许一个子进程；`host.local.connect` 幂等返回同一 `url`。
-- **崩溃**：进程退出码非 0 → 审计 `local.crash`，下一次 `connect` 重启，连续 3 次崩溃进入 `failed`（不再自动拉起，面板提示）。
-
-## 5. 请求路径（这是「端口不进页面」的关键）
-
-```
-页面 (origin: https://netdisk.xiaozhai.dev)
-  fetch("https://netdisk.localhost/api/list?path=/")   ← 页面只知道协议名
-        │
-        ▼  WebView2 自定义协议处理器（wry custom protocol，https scheme）
-  壳的 LocalProxy
-        ├─ CORS：origin 命中注册表 → 回 Access-Control-Allow-Origin: <origin> + Vary: Origin
-        │        （OPTIONS 预检壳自己答，不下发）
-        ├─ 鉴权：注入 Authorization: Bearer <本次 token>（页面永远拿不到 token）
-        └─ 转发到 http://127.0.0.1:<内核分配端口>/api/list?path=/
-                │
-                ▼
-         xdrive-locald（128MB 内存、流式读写、Range/ZIP 同样支持）
-```
-
-- 端口号只出现在壳的进程表与 `local_apps` 的运行时字段里；**不进 manifest、不进页面、不进审计日志**（审计只记 `port_alloc=ephemeral`）。
-- 页面 fetch 失败（未绑定/崩溃/被拒绝）→ 页面按自己的策略降级（本项目：直接用 `https://netdisk.xiaozhai.dev/api`，功能不缺，只是慢）。
-- 上传/下载同样走这个入口；大文件仍由壳的 `net.download` 负责落盘（v0.3 已有），不重复实现。
-
-## 6. 消息契约（壳 ↔ 页面）
-
-| 方法 | 入参 | 回包 |
-|---|---|---|
-| `host.local.status` | `{scheme}` | `{bound, running, url?, since?, reason?}` |
-| `host.local.connect` | `{scheme}` | `{ok:true, url} \| {ok:false, reason}` |
-| `host.local.disconnect` | `{scheme}` | `{ok:true}`（停止子进程） |
-| `host.local.binding` | `{}` | `{apps:[{app_id, scheme, exe, sha256, state}]}`（只回当前 app 自己的，面板另有全量） |
-
-权限：全部要 `local.app`；未声明 → `EPERM` + `data.reason="permission-not-declared"`。
-错误码：`EPERM` / `EBOUND`（已运行冲突）/ `EIO`（启动失败）/ `ETIMEOUT` / `ECRASH`。
-
-## 7. 验收矩阵
-
-| # | 场景 | 期望 |
-|---|---|---|
-| L1 | 未声明 `local.app` 的 app 调 `host.local.connect` | `EPERM`，审计 `local.deny` |
-| L2 | 声明了但用户没绑定 | `{ok:false, reason:"unbound"}`，面板出现「绑定本机应用」 |
-| L3 | 绑定后首次 connect | 子进程起，页面拿到 `https://netdisk.localhost/`，**页面里 `location.href`/网络面板看不到任何端口** |
-| L4 | 端口被占（用户先手动起了一个 18333 的服务） | 仍然成功：内核分配别的端口，页面无感 |
-| L5 | 子进程崩溃 | `connect` 重启；3 次后 `failed`；审计 3 条 `local.crash` |
-| L6 | 空闲 10 分钟 | 进程退出（`local.stop`），下次 connect 重新起 |
-| L7 | 其它 origin 直接请求 `https://netdisk.localhost/` | 403（不进代理） |
-| L8 | exe 被替换（sha256 变） | 回到 `need-confirm`，必须用户重新确认才启动 |
-| L9 | 同一 app 并发 5 次 connect | 只有一个子进程，返回同一 url |
-| L10 | 壳退出 | 子进程 3s 内消失（任务管理器无残留） |
-| L11 | 无 `local.app` 能力的老壳 | 页面自动走远程 API，不报错、不白屏 |
-
-## 8. 落地顺序（v0.4）
-
-1. **P0 壳侧**：`local_apps` 表（迁移 v4）、面板「安装本机应用/绑定」、spawn + stdout 握手 + 单实例 + 回收、
-   自定义协议 `local://<scheme>` 的处理器（复用 `with_https_scheme(true)`）、CORS 白名单、审计四事件。
-2. **P0 验证**：`test-pwa/local-app.html`（用一个 20 行的假 locald 脚本：打印握手、回 `/ping`），跑 L1–L11。
-3. **P1 网盘**：`xdrive -local` 模式（同二进制：无鉴权、只读绑 dataRoot、支持 Range/ZIP），
-   页面 `host.js` 探测 `local.status` → 命中则 API 走 `https://netdisk.localhost/`。
-4. **P1 音乐**：`music` 引擎（`music-dl web` 或自研 locald）按同协议接入，
-   页面里把 `http://localhost:8080/music` 换成 `https://music.localhost/`；文档里的 8080 全部标注「仅历史，勿再使用」。
-
-## 9. 与 v0.3 网络红线的关系
-
-- `net.fetch` / `net.download` 对 `localhost` / IP 直连的禁令**保持不变**：本方案不经过 `net.*`，
-  走的是壳自己注册的协议，且目标由用户在壳里绑定。
-- `https://<scheme>.localhost` 只有「壳注册过的 scheme」可达；未注册的 scheme 在 WebView2 里直接 `ERR_UNKNOWN_URL_SCHEME`，
-  不会退化成真实网络请求。
-- 新增的 `local.app` 权限在安装审批页里要**单独一行红字**说明风险：「允许此应用在您的电脑上运行您指定的本机程序」。
+- 端口治理这件事**壳已经做完了**，网盘不需要再设计一套；
+- 网盘的存储后端属于**服务端能力**（D 层），继续留在 mf01 的 config 里，不进壳；
+- 只有当网盘真的需要"本机常驻进程"时，才引入 `svc.local`，并按 §3 的范式接——不要为了统一而统一。

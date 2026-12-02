@@ -35,6 +35,6 @@
   ],
   "x_shell": {
     "min_shell_version": "0.3",
-    "permissions": ["net.download", "fs.dir.request", "notify"]
+    "permissions": ["net.download", "fs.dir.request"]
   }
 }

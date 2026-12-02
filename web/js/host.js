@@ -15,9 +15,13 @@
 
   var CAPS = [
     { name: "net.download", label: "下载到本机", since: "0.3" },
-    { name: "fs.dir.request", label: "申请保存目录", since: "0.2" },
-    { name: "notify", label: "系统通知", since: "0.2" }
+    { name: "fs.dir.request", label: "申请保存目录", since: "0.2" }
   ];
+
+  /** 权限被拒时统一指路：壳面板 → 应用 → 权限与目录（比单说 EPERM 有用）。 */
+  function permHint(cap) {
+    return "请在 XShell 面板 → 云匣 XDrive → 权限与目录里允许「" + (cap || "所需权限") + "」";
+  }
 
   function shellBridge() {
     return global.XSHELL || global.__XSHELL__ || null;
@@ -107,7 +111,7 @@
         state.downloadDir = fromInfo;
         return Promise.resolve(fromInfo);
       }
-      return Promise.reject(unsupported("XShell 没有授予「下载保存目录」权限"));
+      return Promise.reject(unsupported(permHint("申请保存目录")));
     }
     return call("fs.dir.request", { label: "云匣下载", mode: "rw" }).then(function (res) {
       var id = res && (res.grant_id || res.dir || res.id);
@@ -142,7 +146,7 @@
       return { ok: true, rel: res && res.rel, size: res && res.size };
     }).catch(function (err) {
       if (err && err.code === "EPERM") {
-        throw makeError("EPERM", "XShell 拒绝了下载请求，请在壳的应用权限里允许「下载到本机」");
+        throw makeError("EPERM", permHint("下载到本机"));
       }
       throw err;
     });
@@ -170,25 +174,6 @@
     };
   }
 
-  function notify(title, body) {
-    if (!("Notification" in global)) {
-      return Promise.reject(unsupported("宿主不支持系统通知"));
-    }
-    if (global.Notification.permission === "granted") {
-      new global.Notification(title, { body: body || "" });
-      return Promise.resolve(true);
-    }
-    if (global.Notification.permission === "denied") {
-      return Promise.reject(unsupported("通知权限被拒绝"));
-    }
-    return global.Notification.requestPermission().then(function (permission) {
-      if (permission === "granted") {
-        new global.Notification(title, { body: body || "" });
-        return true;
-      }
-      throw unsupported("用户没有授予通知权限");
-    });
-  }
 
   function describe() {
     if (state.kind === "xshell") {
@@ -240,7 +225,7 @@
     describe: describe,
     download: download,
     ensureDownloadDir: ensureDownloadDir,
-    notify: notify,
+    permHint: permHint,
     onEvent: onEvent
   };
 })(window);

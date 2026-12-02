@@ -226,9 +226,18 @@ function checkManifest() {
   if (!manifest.x_shell || !Array.isArray(manifest.x_shell.permissions)) {
     fail(file, 0, "manifest.x_shell.permissions 必须是数组");
   } else {
-    for (const perm of ["net.download", "fs.dir.request", "notify"]) {
+    // 只声明真正用到的权限：多声明一项，用户安装时就要多批一项（信任成本）。
+    // 网盘不用系统通知，因此不含 notify；将来要用再加，并同步这里的白名单。
+    const required = ["net.download", "fs.dir.request"];
+    for (const perm of required) {
       if (manifest.x_shell.permissions.indexOf(perm) < 0) {
         fail(file, 0, "manifest.x_shell.permissions 缺少 " + perm);
+      }
+    }
+    const allowed = required.concat(["notify", "svc.local", "fs.dir.external"]);
+    for (const perm of manifest.x_shell.permissions) {
+      if (allowed.indexOf(perm) < 0) {
+        fail(file, 0, "manifest.x_shell.permissions 出现未预期权限 " + perm);
       }
     }
   }
