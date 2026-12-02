@@ -46,6 +46,20 @@ curl -s 127.0.0.1:13002/api/healthz      # 看 driver 字段
   XDRIVE_S3_SECRET_KEY=...
   ```
 
+## 线上现状（2026-12-02 部署后）
+
+| 项 | 值 |
+|---|---|
+| 静态站 | `~/zhai-demo/nginx/html/netdisk/`（43 个文件，build-id 注入） |
+| 服务 | `xdrive.service`（`127.0.0.1:13002`，User=boyce，ProtectSystem=strict） |
+| 存储 | **SeaweedFS**：容器 `xdrive-seaweedfs`（`localhost:5000/aioj/seaweedfs:3.62`），数据 `~/xdrive/seaweedfs-data`，S3 网关 `127.0.0.1:18333`（只绑回环） |
+| 凭据 | `~/xdrive/seaweedfs-s3.json`（600，容器只读挂载）+ `~/.config/xdrive/config.json` 的 `s3.access_key/secret_key` |
+| 初始密码 | `~/xdrive/INITIAL-PASSWORD.txt`（600） |
+| 验收 | `XDRIVE_SMOKE_PASSWORD="$(cat ~/xdrive/INITIAL-PASSWORD.txt)" bash tools/smoke-s3.sh http://127.0.0.1:13002` → 20/20 |
+
+切回本地磁盘或换 COS：改 `~/.config/xdrive/config.json` 的 `driver`/`s3` 两段（旧配置已备份为 `config.json.bak-local-*`），
+`sudo systemctl restart xdrive`，再跑一次上面的冒烟。**COS 的 key 不要从 `D:\xiaozhai.dev\qcloud\cred\` 里自动读**，手工填。
+
 > `D:\xiaozhai.dev\qcloud\cred\*-cred.ps1` 是 Windows 凭据管理器的唯一入口；
 > **本仓任何脚本都不读取它**，需要时由你手工取值填到上面两处。
 

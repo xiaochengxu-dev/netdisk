@@ -4,6 +4,14 @@
 > 零构建纯静态前端 + 纯 stdlib Go 后端；能装进 [XShell](../XShell) 托盘当远程 PWA 用。
 
 线上：**<https://netdisk.xiaozhai.dev>**（需要登录；密码在 mf01 的 `~/xdrive/INITIAL-PASSWORD.txt`，改完请删掉）
+生产存储：**mf01 上的专用 SeaweedFS**（`xdrive-seaweedfs` 容器，S3 网关只绑 `127.0.0.1:18333`，数据在 `~/xdrive/seaweedfs-data`）。
+
+![线上：详情列表](.screenshots/43-live-list-final.png)
+
+| | |
+|---|---|
+| ![预览 Markdown](.screenshots/24-markdown-real.png) | ![删除确认](.screenshots/26-delete-real.png) |
+| ![回收站](.screenshots/28-trash-real.png) | ![自检台](.screenshots/00-selftest.png) |
 
 ---
 
@@ -73,6 +81,10 @@ $p = '你的密码'; ( [BitConverter]::ToString( [Security.Cryptography.SHA256]:
 
 改完 `sudo systemctl restart xdrive`，`curl -s 127.0.0.1:13002/api/healthz` 看 `driver` 字段。
 凭据不要进仓库（`deploy/xdrive/config.example.json` 只有占位）。
+
+> 线上当前就是 `driver: "seaweedfs"`（S3 网关 `127.0.0.1:18333`，bucket `xdrive`），已用 `tools/smoke-s3.sh` 跑过 20/20
+> （分片上传、sha256 一致、Range 206、ZIP 条目名、目录软删/恢复/彻底删除）。
+> 换 COS 只改这一段 + 重启；`tools/smoke-s3.sh <base>` 同样能验收（`XDRIVE_SMOKE_PASSWORD` 传密码）。
 
 ## 目录
 
