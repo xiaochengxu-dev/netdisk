@@ -1,12 +1,31 @@
 /* 云匣 XDrive · Service Worker
  *
- * 缓存名 = xdrive-<VERSION>：发布流水线把下面这行替换成本次 build-id，换版本即换缓存，
- * 不会留下「文件换了但 SW 还供旧壳」的中间态。
- * 该行必须顶格、格式固定（流水线用 sed 按 ^const VERSION = "..." 匹配）。
+ * 版本口径（与 webhook 流水线 lib/inject-build-id.sh 一致）：
+ *   build-id 形如 20261202T061233Z-8c447db；发布时替换下面 VERSION 行，
+ *   缓存名 = xdrive-<build-id>，换版本即换缓存，旧的 activate 时清掉。
+ *   该行必须顶格、格式固定（流水线用 sed 按 ^const VERSION = "..." 匹配）。
+ *
+ * 缓存策略（针对「香港入口 → frp → mf01」一跳一个 RTT 的链路）：
+ *   导航 HTML     network-first（在线永远拿到最新壳），断网回落缓存
+ *   静态资源      cache-first + 后台更新；**同一构建内 10 分钟内不重复回源**
+ *                 （资源在同一 build-id 下不会变，每次开页都给 30+ 个文件各打一跳纯属白烧；
+ *                   本地开发 VERSION 不是 build-id 形状，行为保持原样，改文件立刻生效）
+ *   /api/         一律直连，绝不缓存（会话 / Range / 流式 ZIP）
+ *   build.json    一律直连（发布版本探针，被缓存住就永远读不到新版本）
+ *
+ * 预缓存必须给单项超时：香港链路抽风时单个请求可能挂很久，没有超时 install 永远不完成，
+ * 新 worker 停在 installing，页面既没有 controller 也拿不到新缓存。
  */
 const VERSION = "dev";
 
 const CACHE = "xdrive-" + VERSION;
+const PRECACHE_TIMEOUT = 15000;
+const REVALIDATE_AFTER_MS = 10 * 60 * 1000;
+const STAMP_HEADER = "x-sw-cached-at";
+
+/* 发布构建（流水线注入的 build-id）才节流；本地开发每次回源 */
+const IS_RELEASE_BUILD = /^\d{8}T\d{6}Z-/.test(VERSION);
+
 const PRECACHE = [
   "./",
   "index.html",
@@ -30,6 +49,7 @@ const PRECACHE = [
   "js/state.js",
   "js/selection.js",
   "js/host.js",
+  "js/fileicons.js",
   "js/listview.js",
   "js/gridview.js",
   "js/menus.js",
@@ -47,18 +67,58 @@ const PRECACHE = [
   "icons/icon-maskable-512.png"
 ];
 
+/* ---------------- 工具 ---------------- */
+
+function fetchWithTimeout(request, timeoutMs) {
+  var controller = new AbortController();
+  var timer = setTimeout(function () { controller.abort(); }, timeoutMs);
+  return fetch(request, { signal: controller.signal }).then(function (res) {
+    clearTimeout(timer);
+    return res;
+  }, function (err) {
+    clearTimeout(timer);
+    throw err;
+  });
+}
+
+/**
+ * 写缓存前打一个「缓存时间」戳（同一构建内据此跳过回源校验）。
+ * 响应体读出来再包一层，原响应留给页面用。
+ */
+function putStamped(cache, key, response) {
+  return response.blob().then(function (body) {
+    var headers = new Headers(response.headers);
+    headers.set(STAMP_HEADER, String(Date.now()));
+    return cache.put(key, new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: headers
+    }));
+  });
+}
+
+/** 同一构建内、10 分钟内的缓存直接用（不打回源）；返回 true 表示可跳过回源。 */
+function freshEnough(hit) {
+  if (!IS_RELEASE_BUILD) return false;
+  var at = Number(hit.headers.get(STAMP_HEADER) || 0);
+  return !!at && Date.now() - at < REVALIDATE_AFTER_MS;
+}
+
+/* ---------------- 安装 / 激活 ---------------- */
+
 self.addEventListener("install", function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (cache) {
       /* 单项失败不阻断安装：少一个图标也要能离线打开空壳 */
       return Promise.all(PRECACHE.map(function (url) {
-        return cache.add(new Request(url, { cache: "reload" })).catch(function () {
-          return null;
-        });
+        return fetchWithTimeout(new Request(url, { cache: "reload" }), PRECACHE_TIMEOUT)
+          .then(function (res) {
+            if (!res || !res.ok) return null;
+            return putStamped(cache, url, res).catch(function () { return null; });
+          })
+          .catch(function () { return null; });
       }));
-    }).then(function () {
-      return null;
-    })
+    }).then(function () { return null; })
   );
 });
 
@@ -79,6 +139,8 @@ self.addEventListener("message", function (event) {
   var data = event.data || {};
   if (data.type === "SKIP_WAITING") self.skipWaiting();
 });
+
+/* ---------------- 路由 ---------------- */
 
 function isApi(url) {
   return url.pathname.indexOf("/api/") === 0 || url.pathname === "/api";
@@ -127,23 +189,35 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
-  /* 静态资源：cache-first + 后台更新 */
+  /* 静态资源：cache-first + 后台更新（同一构建内 10 分钟不重复回源） */
   event.respondWith(
     caches.match(request).then(function (hit) {
-      if (hit) {
-        fetch(request).then(function (response) {
-          if (response && response.ok) {
-            caches.open(CACHE).then(function (cache) { cache.put(request, response.clone()); });
-          }
-        }).catch(function () { /* 离线：保留缓存 */ });
-        return hit;
-      }
-      return fetch(request).then(function (response) {
+      if (hit && freshEnough(hit)) return hit;
+
+      var refresh = fetch(request).then(function (response) {
         if (response && response.ok) {
           var copy = response.clone();
-          caches.open(CACHE).then(function (cache) { cache.put(request, copy); });
+          caches.open(CACHE).then(function (cache) {
+            return putStamped(cache, request, copy).catch(function () { return null; });
+          });
         }
         return response;
+      }).catch(function () {
+        return null;   /* 离线：保留缓存 */
+      });
+
+      if (hit) {
+        /* 后台刷新不阻塞本次响应；不用 waitUntil：它在 respondWith 的 then 里已经不在派发期，
+         * 调用会抛 InvalidStateError。浏览器会在本次响应结束后按需延长 worker 生命周期。 */
+        return hit;
+      }
+
+      return refresh.then(function (response) {
+        if (response) return response;
+        return new Response("离线且没有缓存：" + url.pathname, {
+          status: 503,
+          headers: { "Content-Type": "text/plain; charset=utf-8" }
+        });
       });
     })
   );

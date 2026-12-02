@@ -96,6 +96,10 @@ Get-ChildItem $web -Filter *.html -File | ForEach-Object {
 if ($htmlCount -eq 0) { Die "没有任何页面注入 build-id" }
 Write-Host "   build-id=$buildId（$htmlCount 个页面 + sw.js + build.json）"
 
+# 预压缩文本资源（nginx gzip_static 直接吐 .gz，线上零 CPU）；必须在 build-id 注入之后跑
+node (Join-Path $root "tools/precompress-web.js")
+if ($LASTEXITCODE -ne 0) { Die "预压缩静态资源失败（tools/precompress-web.js）" }
+
 if ($DryRun) {
     Step "dry-run 结束：产物在 $binPath 与 $web"
     exit 0

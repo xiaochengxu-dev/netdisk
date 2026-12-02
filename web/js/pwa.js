@@ -13,7 +13,8 @@
   var U = XD.util;
   var CFG = XD.config;
 
-  var POLL_MS = 60000;
+  var POLL_MS = 5 * 60 * 1000;       /* build.json 轮询：只在页面可见时跑，5 分钟一次 */
+  var SW_UPDATE_MS = 5 * 60 * 1000;  /* 重新拉 sw.js 的最小间隔 */
   var GRACE_MS = 3000;
   var DISMISS_KEY = CFG.STORAGE.installDismissed;
 
@@ -30,6 +31,8 @@
   var banner = null;
   var countdown = null;      // { timer, id, left }
   var reloading = false;
+  var pendingBuild = null;   // 有新版本但当前忙（上传中/对话框/预览）：等空闲再倒计时
+  var lastSwUpdate = 0;
 
   function isLocalhost() {
     var h = global.location.hostname;
@@ -164,6 +167,10 @@
 
     global.document.addEventListener("visibilitychange", function () {
       if (global.document.visibilityState !== "visible") return;
+      /* 每次切回标签页都拉一遍 sw.js 也是一跳白烧：5 分钟内只查一次 */
+      var now = Date.now();
+      if (now - lastSwUpdate < SW_UPDATE_MS) return;
+      lastSwUpdate = now;
       global.navigator.serviceWorker.getRegistration().then(function (reg) {
         if (reg) reg.update();
       });
@@ -198,6 +205,45 @@
     /* 本地开发没有注入：dev / __PLACEHOLDER__ 都跳过，避免自刷新风暴 */
     if (!id || id === "dev" || id.indexOf("__") === 0) return null;
     return id;
+  }
+
+  /** 当前是否「不适合立刻刷新」：上传进行中 / 对话框 / 预览。返回原因文案，空串表示空闲。 */
+  function busyReason() {
+    var snapshot = XD.state && typeof XD.state.get === "function" ? XD.state.get() : null;
+    if (snapshot && snapshot.uploads) {
+      for (var i = 0; i < snapshot.uploads.length; i += 1) {
+        var status = snapshot.uploads[i] && snapshot.uploads[i].status;
+        if (status === "uploading" || status === "queued" || status === "begin") return "正在上传";
+      }
+    }
+    if (global.document.querySelector(".xui-dialog-backdrop.is-open, .xui-cmdk-backdrop.is-open")) {
+      return "有对话框打开";
+    }
+    if (XD.preview && typeof XD.preview.isOpen === "function" && XD.preview.isOpen()) return "正在预览";
+    return "";
+  }
+
+  /** 忙的时候只提示、不强制刷新，等空闲再走 3 秒倒计时。 */
+  function showDeferred(id, reason) {
+    pendingBuild = id;
+    state.updateReady = true;
+    showBanner("新版本已发布（" + reason + "），完成后再刷新。", [
+      { label: "立刻刷新", primary: true, onClick: function () { pendingBuild = null; reloadForBuild(id); } },
+      { label: "稍后", onClick: function () { pendingBuild = null; } }
+    ]);
+  }
+
+  /** 忙完（state 变更且不再忙）→ 接回正常的 3 秒倒计时。 */
+  function watchIdle() {
+    if (!XD.state || typeof XD.state.subscribe !== "function") return;
+    XD.state.subscribe(function () {
+      if (!pendingBuild) return;
+      if (busyReason()) return;
+      var id = pendingBuild;
+      pendingBuild = null;
+      hideBanner();
+      startCountdown(id);
+    });
   }
 
   function cancelCountdown() {
@@ -244,6 +290,12 @@
   }
 
   function reloadForBuild(id) {
+    /* 正在上传/弹窗/预览时不刷新：倒计时刚好落在上传中途会把分片连接直接掐断 */
+    var reason = busyReason();
+    if (reason) {
+      showDeferred(id, reason);
+      return;
+    }
     var key = "xdrive:reload-for:" + id;
     var seen = 0;
     try {
@@ -273,13 +325,16 @@
   function checkBuild() {
     var current = pageBuildId();
     if (!current) return;
+    if (global.document.visibilityState === "hidden") return;   /* 后台标签页别烧流量 */
     XD.api.fetchBuildInfo().then(function (info) {
       var next = info && info.buildId;
       if (!next || next === current) return;
       if (countdown && countdown.id === next) return;
+      if (pendingBuild === next) return;
       state.buildId = next;
-      if (global.document.visibilityState === "hidden") {
-        reloadForBuild(next);
+      var reason = busyReason();
+      if (reason) {
+        showDeferred(next, reason);
         return;
       }
       startCountdown(next);
@@ -306,6 +361,7 @@
   setupInstall();
   register();
   startBuildWatch();
+  watchIdle();
 
   XD.pwa = Object.freeze({
     state: state,

@@ -10,6 +10,9 @@
 *.part
 *.log
 
+# 预压缩产物（发布流水线现场生成，见 tools/precompress-web.js）
+web/**/*.gz
+
 # 编辑器 / 系统
 .vscode/
 .idea/

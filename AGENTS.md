@@ -32,6 +32,7 @@ docs/              架构、API、XShell 本地应用协议
 | 后端静态检查 | `go -C server vet ./...` |
 | 静态站 | `pwsh tools/serve.ps1`（默认 <http://127.0.0.1:8787/>，自动把 `/api` 反代到 8791） |
 | 前端语法门 | `node tools/check-web.js`（`node --check` 全部 js + manifest JSON + 引用文件存在） |
+| 静态预压缩 | `node tools/precompress-web.js`（文本资源生成 `.gz`；`--check` 只检查不写盘；发布流水线自动跑） |
 | 一键本地联调 | `pwsh tools/dev.ps1`（seed 数据 + 起后端 8791 + 起静态 8787） |
 | 打包 Linux 二进制 | `go -C server build -o ../build/xdrive ./cmd/xdrive`（`GOOS=linux GOARCH=amd64 CGO_ENABLED=0`） |
 
@@ -44,6 +45,8 @@ docs/              架构、API、XShell 本地应用协议
 - **大文件不要进内存**：上传分片 8 MiB 落盘、下载流式、ZIP 边读边写。
 - **拖拽上传的目录结构**：`webkitGetAsEntry()` 在 Chromium 里只有 `DataTransferItem` 能拿；`dataTransfer.files` 里目录是空的。
 - **虚拟列表**：万级条目不要一次渲染；用 `.xui-vlist` 的行高固定 + 窗口化。
+- **预压缩顺序**：`tools/precompress-web.js` 必须在 `inject_build_id` **之后**跑，否则 `index.html` / `sw.js` 的
+  `.gz` 是上一版内容；`web/**/*.gz` 不进 git（流水线现场生成），`nginx` 用 `gzip_static` 直接吐。
 - **XShell 里页面下载会被拦截**：检测到 `window.XSHELL` 时批量下载走 `net.download`，否则走 `fetch` 流。
 - **nginx 上传**：`client_max_body_size 0` + `proxy_request_buffering off`，否则大文件先落 nginx 临时盘。
 
@@ -53,7 +56,8 @@ docs/              架构、API、XShell 本地应用协议
 
 1. `node tools/check-web.js` + `go vet` + `go test`；
 2. `GOOS=linux go build`（mf01 上 Go 在 `~/.local/go/bin`）；
-3. 静态站 `rsync -a --delete web/ → ~/zhai-demo/nginx/html/netdisk/`（排除 `vendor/` 的 `.map`、`node_modules`）；
+3. 静态站 `rsync -a --delete web/ → ~/zhai-demo/nginx/html/netdisk/`（排除 `vendor/` 的 `.map`、`node_modules`；
+   `web/` 先经 `inject_build_id` 注入 build-id，再跑 `node tools/precompress-web.js` 生成 `.gz`）；
 4. vhost `rsync deploy/xiaozhai/90-netdisk.conf → conf.d/` + `nginx -t` + reload；
 5. `systemctl --user restart xdrive`（unit 在 `deploy/xiaozhai/xdrive.service`）；
 6. 线上自校验：`/api/healthz`、`/`、`/sw.js` 的 build-id 一致。
