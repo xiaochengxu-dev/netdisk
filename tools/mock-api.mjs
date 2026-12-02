@@ -42,6 +42,8 @@ const SLOW = flag("slow");
 const SLOW_MS = Number(arg("slow-ms", 220));
 /* 性能验证用：在 /大列表/ 下预置 N 个文件（例：--big-list 10000） */
 const BIG_LIST = Number(arg("big-list", 0));
+/* 加载态/过渡验证用：目录列表与回收站人为延迟 N ms（默认 0 = 不延迟） */
+const LIST_DELAY = Number(arg("list-delay", 0));
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -641,6 +643,8 @@ const routes = {
     const children = childrenOf(dir);
     const entries = children.map(entryOf).filter(Boolean);
     const truncated = entries.length > 10000;
+    /* 验证前端加载态/过渡用：--list-delay 600 把目录切换拖慢到肉眼可见 */
+    if (LIST_DELAY) await sleep(LIST_DELAY);
     sendJson(res, 200, { path: dir, entries: truncated ? entries.slice(0, 10000) : entries, truncated });
   },
 
@@ -839,6 +843,7 @@ const routes = {
   },
 
   "GET /api/trash": async (req, res) => {
+    if (LIST_DELAY) await sleep(LIST_DELAY);
     const items = [];
     for (const key of [...tree.keys()]) {
       if (!key.startsWith("/.trash/")) continue;
@@ -1252,7 +1257,7 @@ const server = http.createServer(async (req, res) => {
       `→ ${res.statusCode} (${ms}ms)`);
   });
 
-  if (PROXY && pathname.startsWith("/api/")) {
+  if (PROXY && (pathname.startsWith("/api/") || pathname === "/s" || pathname.startsWith("/s/"))) {
     proxyRequest(req, res);
     return;
   }

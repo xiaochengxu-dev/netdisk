@@ -12,10 +12,7 @@ import (
 	"xdrive/internal/pathutil"
 )
 
-// handleDownload 实现 GET /api/download：Range/206、ETag、Last-Modified、If-Range。
-//
-// 只支持单区间（浏览器 <video> 也只用单区间）；多区间按 416 处理，
-// 避免实现 multipart/byteranges。
+// handleDownload 实现 GET /api/download。
 func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	clean, err := cleanPathParam(r)
 	if err != nil {
@@ -26,6 +23,15 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	s.serveDownload(w, r, clean)
+}
+
+// serveDownload 是下载实现（/api/download 与 /s/<token>/download 共用）：
+// Range/206、ETag、Last-Modified、If-Range、Content-Disposition。
+//
+// 只支持单区间（浏览器 <video> 也只用单区间）；多区间按 416 处理，
+// 避免实现 multipart/byteranges。
+func (s *Server) serveDownload(w http.ResponseWriter, r *http.Request, clean string) {
 	ctx := r.Context()
 	entry, err := s.drv.Stat(ctx, clean)
 	if err != nil {

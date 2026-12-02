@@ -1443,3 +1443,93 @@
   line-height: 1.7;
   color: var(--text-2);
 }
+
+/* 分享链接：创建表单 / 结果页 / 管理列表（只读公开链接） */
+.xd-share-name {
+  margin: 0 0 10px;
+  font-weight: 600;
+  color: var(--text-1);
+  word-break: break-all;
+}
+.xd-share-form,
+.xd-share-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.xd-share-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+.xd-share-field input,
+.xd-share-field select,
+.xd-share-url input {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg-elev-1);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+}
+.xd-share-url {
+  display: flex;
+  gap: 8px;
+}
+.xd-share-url input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+.xd-share-meta,
+.xd-share-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
+.xd-share-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line-subtle);
+}
+.xd-share-row:last-child {
+  border-bottom: 0;
+}
+.xd-share-row-main {
+  flex: 1;
+  min-width: 0;
+}
+.xd-share-row-name {
+  font-size: 13px;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xd-share-row-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--text-2);
+  word-break: break-all;
+}
+.xd-share-row-actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+.xd-share-expired {
+  color: var(--danger, var(--text-3));
+}
+.xd-share-empty,
+.xd-share-loading {
+  margin: 8px 0;
+  font-size: 13px;
+  color: var(--text-2);
+}

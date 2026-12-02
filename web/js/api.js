@@ -260,6 +260,27 @@
     return request("POST", "trash/purge", { body: payload });
   }
 
+  /* ---------------- 分享（只读链接，docs/API.md §6） ---------------- */
+
+  function shareCreate(path, opts) {
+    var o = opts || {};
+    return request("POST", "share", {
+      body: {
+        path: path,
+        expiresInHours: o.expiresInHours === undefined ? 168 : o.expiresInHours,
+        password: o.password || ""
+      }
+    });
+  }
+
+  function shareList() {
+    return request("GET", "share");
+  }
+
+  function shareRevoke(token) {
+    return request("DELETE", "share", { query: { token: token } });
+  }
+
   /* ---------------- 上传（分片） ---------------- */
 
   function uploadBegin(payload) {
@@ -360,6 +381,10 @@
     trash: trash,
     restore: restore,
     purge: purge,
+
+    shareCreate: shareCreate,
+    shareList: shareList,
+    shareRevoke: shareRevoke,
 
     uploadBegin: uploadBegin,
     uploadPart: uploadPart,

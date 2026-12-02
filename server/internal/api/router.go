@@ -20,6 +20,7 @@ import (
 	"xdrive/internal/auth"
 	"xdrive/internal/config"
 	"xdrive/internal/driver"
+	"xdrive/internal/share"
 )
 
 // Options 是构造 API 服务的参数。
@@ -28,6 +29,7 @@ type Options struct {
 	Driver  driver.Driver
 	Auth    *auth.Manager
 	Uploads *UploadManager
+	Shares  *share.Store
 	Logger  *log.Logger
 	Version string
 	BuildID string
@@ -42,14 +44,19 @@ type Server struct {
 	auth    *auth.Manager
 	limiter *auth.Limiter
 	uploads *UploadManager
+	shares  *share.Store
 	log     *log.Logger
 	version string
 	buildID string
 	started time.Time
 	now     func() time.Time
+
+	// 公开分享端点：60 次/分钟/IP；解锁失败 5 次/5 分钟/IP。
+	publicLimiter *auth.Limiter
+	unlockLimiter *auth.Limiter
 }
 
-// New 组装服务；Uploads 为 nil 时按 config 自动创建（暂存区永远在本机磁盘）。
+// New 组装服务；Uploads/Shares 为 nil 时按 config 自动创建。
 func New(o Options) (*Server, error) {
 	if o.Config == nil {
 		return nil, errors.New("api: 缺少配置")
@@ -77,17 +84,30 @@ func New(o Options) (*Server, error) {
 			return nil, err
 		}
 	}
+	shares := o.Shares
+	if shares == nil {
+		var err error
+		shares, err = share.Open(o.Config.State.Dir, func(format string, args ...any) {
+			logger.Printf(format, args...)
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
 	s := &Server{
-		cfg:     o.Config,
-		drv:     o.Driver,
-		auth:    o.Auth,
-		limiter: auth.NewLimiter(5, 5*time.Minute),
-		uploads: uploads,
-		log:     logger,
-		version: o.Version,
-		buildID: o.BuildID,
-		started: now(),
-		now:     now,
+		cfg:           o.Config,
+		drv:           o.Driver,
+		auth:          o.Auth,
+		limiter:       auth.NewLimiter(5, 5*time.Minute),
+		uploads:       uploads,
+		shares:        shares,
+		log:           logger,
+		version:       o.Version,
+		buildID:       o.BuildID,
+		started:       now(),
+		now:           now,
+		publicLimiter: auth.NewLimiter(60, time.Minute),
+		unlockLimiter: auth.NewLimiter(5, 5*time.Minute),
 	}
 	return s, nil
 }
@@ -95,11 +115,21 @@ func New(o Options) (*Server, error) {
 // Uploads 暴露上传管理器（main 用它做启动清理与定时清理）。
 func (s *Server) Uploads() *UploadManager { return s.uploads }
 
+// Shares 暴露分享存储（main/测试用）。
+func (s *Server) Shares() *share.Store { return s.shares }
+
 // Handler 返回挂好中间件的 http.Handler。
+//
+// /api/* 走「鉴权 + CSRF」，/s/* 是公开只读端点（无会话、无 CSRF 头），
+// 但两者共享 recover/访问日志/安全头/no-store。
 func (s *Server) Handler() http.Handler {
-	var h http.Handler = s.routes()
-	h = s.withAuth(h)
-	h = s.withCSRF(h)
+	apiHandler := s.withAuth(s.withCSRF(s.routes()))
+
+	root := http.NewServeMux()
+	root.Handle("/api/", apiHandler)
+	root.Handle("/s/", s.publicRoutes())
+
+	var h http.Handler = root
 	h = s.withSecurityHeaders(h)
 	h = s.withAccessLog(h)
 	h = s.withRecover(h)
@@ -144,6 +174,11 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/upload/finish", s.handleUploadFinish)
 	mux.HandleFunc("DELETE /api/upload", s.handleUploadCancel)
 
+	// 分享链接（owner 侧；公开侧在 /s/，见 share_public.go）
+	mux.HandleFunc("POST /api/share", s.handleShareCreate)
+	mux.HandleFunc("GET /api/share", s.handleShareList)
+	mux.HandleFunc("DELETE /api/share", s.handleShareRevoke)
+
 	// 未匹配的 /api/* 也走契约错误体（否则 Go 默认返回 text/plain 404）。
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, "ENOTFOUND", "接口不存在: "+r.Method+" "+r.URL.Path, http.StatusNotFound)
@@ -157,7 +192,7 @@ func (s *Server) withRecover(next http.Handler) http.Handler {
 		defer func() {
 			if rec := recover(); rec != nil {
 				// 绝不把 panic 内容带给客户端，只进日志。
-				s.log.Printf("panic method=%s path=%s err=%v", r.Method, r.URL.Path, rec)
+				s.log.Printf("panic method=%s path=%s err=%v", r.Method, redactLogPath(r.URL.Path), rec)
 				writeError(w, "EIO", "服务内部错误", http.StatusInternalServerError)
 			}
 		}()
@@ -205,10 +240,28 @@ func (s *Server) withAccessLog(next http.Handler) http.Handler {
 			sw.status = http.StatusOK
 		}
 		// 只记路径与状态，不记 query/body/Cookie（可能含路径与凭据）。
+		// /s/<token>/… 只保留 token 前 8 位（契约：日志里不许出现完整 token）。
 		s.log.Printf("access t=%s method=%s path=%s status=%d bytes=%d dur=%s ip=%s",
-			start.UTC().Format(time.RFC3339), r.Method, r.URL.Path, sw.status,
+			start.UTC().Format(time.RFC3339), r.Method, redactLogPath(r.URL.Path), sw.status,
 			sw.bytes, time.Since(start).Round(time.Millisecond).String(), clientIP(r))
 	})
+}
+
+// redactLogPath 把 /s/<token>/… 的 token 截到前 8 位。
+func redactLogPath(p string) string {
+	if !strings.HasPrefix(p, "/s/") {
+		return p
+	}
+	rest := strings.TrimPrefix(p, "/s/")
+	i := strings.IndexByte(rest, '/')
+	if i <= 0 {
+		return p
+	}
+	tok := rest[:i]
+	if len(tok) > 8 {
+		tok = tok[:8] + "…"
+	}
+	return "/s/" + tok + rest[i:]
 }
 
 func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
@@ -217,7 +270,7 @@ func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "SAMEORIGIN")
-		if strings.HasPrefix(r.URL.Path, "/api/") {
+		if strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/s/") {
 			h.Set("Cache-Control", "no-store")
 		}
 		next.ServeHTTP(w, r)

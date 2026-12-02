@@ -70,6 +70,13 @@ type LogConfig struct {
 	Level string `json:"level"`
 }
 
+// StateConfig 是运行时元数据目录（分享记录 shares.json）。
+// 缺省为 <local.root 的父目录>/state：prod = /home/boyce/xdrive/state，
+// dev（root=../.devdata）= 仓库根 state/。目录由服务端 0700 创建。
+type StateConfig struct {
+	Dir string `json:"dir"`
+}
+
 // Config 是完整配置。
 type Config struct {
 	Addr   string       `json:"addr"`
@@ -79,6 +86,7 @@ type Config struct {
 	Auth   AuthConfig   `json:"auth"`
 	Limits LimitsConfig `json:"limits"`
 	Log    LogConfig    `json:"log"`
+	State  StateConfig  `json:"state"`
 }
 
 // Default 返回带默认值的配置（供 Load 与测试复用）。
@@ -138,6 +146,7 @@ func applyEnv(cfg *Config) {
 	setStr("XDRIVE_PASSWORD_SHA256", &cfg.Auth.PasswordSHA256)
 	setStr("XDRIVE_SESSION_SECRET", &cfg.Auth.SessionSecret)
 	setStr("XDRIVE_LOG_LEVEL", &cfg.Log.Level)
+	setStr("XDRIVE_STATE_DIR", &cfg.State.Dir)
 
 	if v := strings.TrimSpace(os.Getenv("XDRIVE_S3_PATH_STYLE")); v != "" {
 		if b, err := strconv.ParseBool(v); err == nil {
@@ -172,6 +181,10 @@ func (c *Config) normalize() error {
 			return fmt.Errorf("config: 无法确定默认数据目录: %v", err)
 		}
 		c.Local.Root = filepath.Join(home, "xdrive", "data")
+	}
+	// 状态目录缺省跟随数据根：<dir(local.root)>/state。
+	if c.State.Dir == "" {
+		c.State.Dir = filepath.Join(filepath.Dir(c.Local.Root), "state")
 	}
 	c.S3.Endpoint = strings.TrimRight(strings.TrimSpace(c.S3.Endpoint), "/")
 	c.S3.Region = strings.TrimSpace(c.S3.Region)

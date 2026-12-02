@@ -24,5 +24,8 @@
   },
   "log": {
     "level": "info"
+  },
+  "state": {
+    "dir": "../state"
   }
 }

@@ -254,6 +254,12 @@
       },
       { separator: true },
       {
+        label: "分享管理…",
+        icon: "send",
+        onClick: function () { XD.share.manageShares(); }
+      },
+      { separator: true },
+      {
         label: "关于云匣" + shell,
         icon: "info",
         onClick: function () { showAbout(); }
@@ -387,6 +393,15 @@
       icon: "globe",
       onClick: function () {
         XD.app.copyDownloadLinks(list.map(function (i) { return i.path; }));
+      }
+    });
+
+    items.push({
+      label: "创建分享链接…",
+      icon: "send",
+      disabled: !single,
+      onClick: function () {
+        if (single) XD.share.createShare(single);
       }
     });
 

@@ -168,7 +168,59 @@ DELETE /api/upload?uploadId=u_7f3a…     （取消，清临时文件）
 
 ---
 
-## 6. 前端约定
+## 6. 分享链接（v1：只读）
+
+> 服务端能力，**不经过壳**。分享链接是公开地址，所以它有一套独立的「公开端点」，和 `/api/*`（全鉴权）分开。
+
+### 6.1 创建 / 管理（需要登录会话，写请求要 `X-XD-Request: 1`）
+
+```text
+POST /api/share
+{ "path": "/docs/季度报告.pdf", "expiresInHours": 168, "password": "" }
+→ 201 { "share": {
+        "token": "s3q8…（24 字节随机，URL 安全字符）",
+        "url": "https://netdisk.xiaozhai.dev/s/s3q8…",
+        "path": "/docs/季度报告.pdf",
+        "name": "季度报告.pdf",
+        "isDir": false,
+        "size": 1283402,
+        "hasPassword": false,
+        "expiresAt": "2026-12-09T10:00:00Z" | null,
+        "createdAt": "2026-12-02T10:00:00Z"
+      } }
+
+GET  /api/share                 → { "shares": [ …同上（不含 token 以外的敏感字段）… ] }
+DELETE /api/share?token=…       → { "ok": true }
+```
+
+- `expiresInHours`：缺省 `168`；`0` = 永久；上限 `8760`。**过期条目仍保留**（列表里能看到），但公开访问返回 `410`。
+- `password`：可选，4–64 字符；只存 `sha256(salt + password)`，哨兵值不外泄；`hasPassword:true` 时公开页需先解锁。
+- 同一路径允许创建多个分享（不同有效期/密码），互不影响；单账号分享上限 `500`，超过 → `ELIMIT`。
+- 分享只读：公开端点**没有任何写操作**，且所有相对路径必须落在分享根内（`path.Clean` + 前缀校验，逃逸 → `403 EFORBIDDEN`）。
+
+### 6.2 公开端点（无需登录；nginx 已把 `/s/` 反代到后端）
+
+```text
+GET  /s/<token>/            → HTML 分享页（服务端渲染，自带样式，无外链）
+GET  /s/<token>/meta        → 200 { "name":"…", "isDir":false, "size":123, "expiresAt":"…"|null,
+                                    "hasPassword":true, "locked":true, "maxZipBytes":… }
+                              过期 → 410 {"error":{"code":"ESHARE_EXPIRED"}}
+                              不存在/已撤销 → 404 {"error":{"code":"ENOTFOUND"}}
+GET  /s/<token>/download    → 单文件流（支持 Range/206、Content-Disposition）
+GET  /s/<token>/zip         → 目录流式 ZIP（单文件分享也可以直接下）
+POST /s/<token>/unlock      → body { "password": "…" } → 200 { "ok":true }
+                              + Set-Cookie: xs_u_<token 前 8 位>=<HMAC>; Path=/s/<token>/; HttpOnly; SameSite=Lax; Max-Age=3600
+                              密码错 → 401 {"error":{"code":"EAUTH"}}；5 次/5 分钟/IP → 429 {"error":{"code":"ERATE"}}
+```
+
+- 有密码的分享：未解锁时 `download`/`zip` → `401 EFORBIDDEN`（页面会显示密码框）。
+- 下载/打包按 `path` 的 basename 命名；目录 ZIP 里保留目录结构（与 `/api/zip` 同规则，顶层 2000 / 递归 20000）。
+- 公开端点一律 `Cache-Control: no-store`；访问审计记 `share.access`（token 前 8 位 + 是否解锁，**不记完整 token 与密码**）。
+- 防枚举：token 24 字节随机，错 token 也走同样的 `404` 文案；无需登录的端点做 60 次/分钟/IP 的粗限速。
+
+---
+
+## 7. 前端约定
 
 - 所有写请求带 `X-XD-Request: 1`；`fetch` 一律 `credentials: "same-origin"`。
 - 401 → 清状态、跳登录页（`/?login=1`）。

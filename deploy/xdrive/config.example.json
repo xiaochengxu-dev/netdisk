@@ -25,8 +25,11 @@
   "log": {
     "level": "info"
   },
+  "state": {
+    "dir": ""
+  },
   "_examples": {
-    "说明": "复制下面任意一段的 driver/s3 字段覆盖本文件顶层的 driver 与 s3 即可切换存储；凭据只写在 mf01 的 ~/.config/xdrive/config.json（600）或 systemd EnvironmentFile，绝不进仓库。",
+    "说明": "复制下面任意一段的 driver/s3 字段覆盖本文件顶层的 driver 与 s3 即可切换存储；凭据只写在 mf01 的 ~/.config/xdrive/config.json（600）或 systemd EnvironmentFile，绝不进仓库。state.dir 留空时默认取 local.root 的父目录下的 state（prod: /home/boyce/xdrive/state，dev: 仓库根 state/），放 shares.json（分享记录，0600，原子写）；也可用环境变量 XDRIVE_STATE_DIR 覆盖。",
     "local": {
       "driver": "local",
       "local": {

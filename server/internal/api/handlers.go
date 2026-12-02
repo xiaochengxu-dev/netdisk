@@ -65,7 +65,7 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	code, status := errorCode(err)
 	if status >= 500 {
-		s.log.Printf("io-error method=%s path=%s err=%v", r.Method, r.URL.Path, err)
+		s.log.Printf("io-error method=%s path=%s err=%v", r.Method, redactLogPath(r.URL.Path), err)
 		writeError(w, code, "存储读写失败，请稍后再试", status)
 		return
 	}

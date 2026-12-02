@@ -162,6 +162,23 @@ func (m *Manager) pruneLocked() {
 	}
 }
 
+// ShareCookieValue 计算分享解锁 Cookie 的 HMAC 值（复用会话密钥）。
+// 只绑定 token，不绑定 IP：Cookie 的 Path 已限定在 /s/<token>/ 内，
+// 泄露面很小，且同一浏览器解锁后 1 小时内访问子路径都应有效。
+func (m *Manager) ShareCookieValue(token string) string {
+	mac := hmac.New(sha256.New, m.secret)
+	mac.Write([]byte("share-unlock:" + token))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// VerifyShareCookie 常量时间校验解锁 Cookie。
+func (m *Manager) VerifyShareCookie(token, value string) bool {
+	if value == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(m.ShareCookieValue(token)), []byte(value)) == 1
+}
+
 // Limiter 是「同 IP 5 次/5 分钟」的滑动窗口失败计数。
 type Limiter struct {
 	mu     sync.Mutex

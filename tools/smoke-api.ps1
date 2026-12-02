@@ -77,13 +77,16 @@ function Invoke-Api {
         [string[]]$ExtraHeaders = @(),
         [string]$BodyFile = "",
         [switch]$Anonymous,
-        [switch]$NoCsrf
+        [switch]$NoCsrf,
+        [string]$Jar = ""
     )
+    $useJar = $script:Jar
+    if ($Jar -ne "") { $useJar = $Jar }
     $url = $script:Base + $Path
     $out = New-TempPath ".bin"
     $hdr = New-TempPath ".hdr"
-    $curl = @("-s", "-S", "-X", $Method, "-D", $hdr, "-o", $out, "-w", "%{http_code}", "-c", $script:Jar)
-    if (-not $Anonymous) { $curl += @("-b", $script:Jar) }
+    $curl = @("-s", "-S", "-X", $Method, "-D", $hdr, "-o", $out, "-w", "%{http_code}", "-c", $useJar)
+    if (-not $Anonymous) { $curl += @("-b", $useJar) }
     if (-not $NoCsrf) { $curl += @("-H", "X-XD-Request: 1") }
     foreach ($h in $ExtraHeaders) { $curl += @("-H", $h) }
     if ($BodyFile -ne "") { $curl += @("--data-binary", ("@" + $BodyFile)) }
@@ -356,7 +359,102 @@ $r = Invoke-Api -Method "POST" -Path "/api/delete" -BodyFile $cleanBody
 $r3 = Invoke-Api -Path ("/api/stat?path=" + (Escape-Path $moved))
 Check "永久删除后再 stat → 404" ($r.Status -eq 200 -and $r3.Status -eq 404) ("delete=" + $r.Status + " stat=" + $r3.Status)
 
-# ============================== 11. 注销 ==============================
+# ============================== 11. 分享链接（只读） ==============================
+$pubJar = Join-Path $script:WorkDir "pub-cookies.txt"
+$pubJar2 = Join-Path $script:WorkDir "pub-cookies2.txt"
+Remove-Item $pubJar, $pubJar2 -Force -ErrorAction SilentlyContinue
+
+# 无密码分享（单文件）
+$shareBody = New-TempPath ".json"
+Write-JsonFile @{ path = "/说明.txt"; expiresInHours = 2 } $shareBody
+$r = Invoke-Api -Method "POST" -Path "/api/share" -BodyFile $shareBody
+$share = Get-Json $r
+$token = $null
+$shareUrl = $null
+if ($null -ne $share -and $null -ne $share.share) { $token = $share.share.token; $shareUrl = $share.share.url }
+$token = "" + $token
+Check "创建分享（201 + token/url）" ($r.Status -eq 201 -and $token.Length -eq 32 -and $shareUrl -like "*/s/*") $r.Text
+
+# 公开 meta（无会话、独立 cookie jar）
+$r = Invoke-Api -Path ("/s/" + $token + "/meta") -Anonymous -Jar $pubJar
+$meta = Get-Json $r
+$metaOk = ($null -ne $meta) -and ($meta.name -eq "说明.txt") -and ($meta.locked -eq $false)
+Check "公开 meta（无 Cookie）locked=false" ($r.Status -eq 200 -and $metaOk) $r.Text
+Check "公开 meta 不泄露密码字段" (-not ($r.Text -match "passSalt|passHash")) $r.Text
+
+# 公开下载（无 Cookie）与 owner 下载逐字节一致
+$pubDown = New-TempPath ".bin"
+$r = Invoke-Api -Path ("/s/" + $token + "/download") -Anonymous -Jar $pubJar
+[System.IO.File]::WriteAllBytes($pubDown, $r.Bytes)
+$ownerDown = New-TempPath ".bin"
+$rOwner = Invoke-Api -Path ("/api/download?path=" + (Escape-Path "/说明.txt"))
+[System.IO.File]::WriteAllBytes($ownerDown, $rOwner.Bytes)
+$hPub = (Get-FileHash -Path $pubDown -Algorithm SHA256).Hash
+$hOwner = (Get-FileHash -Path $ownerDown -Algorithm SHA256).Hash
+Check "公开下载 200 且 sha256 与 owner 下载一致" ($r.Status -eq 200 -and $hPub -eq $hOwner) ("status=" + $r.Status)
+
+# 公开页（服务端渲染）
+$r = Invoke-Api -Path ("/s/" + $token + "/") -Anonymous -Jar $pubJar
+$pageOk = ($r.Status -eq 200) -and ($r.Text -match "说明.txt") -and ($r.Text -match ("/s/" + $token + "/download")) -and (-not ($r.Text -match "https?://"))
+Check "公开页 200（含文件名/下载链接，零外链）" $pageOk ("status=" + $r.Status)
+
+# 带密码的目录分享
+$shareBody2 = New-TempPath ".json"
+Write-JsonFile @{ path = "/项目资料/"; password = "smoke-pass"; expiresInHours = 24 } $shareBody2
+$r = Invoke-Api -Method "POST" -Path "/api/share" -BodyFile $shareBody2
+$share2 = Get-Json $r
+$token2 = ""
+if ($null -ne $share2 -and $null -ne $share2.share) { $token2 = "" + $share2.share.token }
+$hasPw = $false
+if ($null -ne $share2 -and $null -ne $share2.share) { $hasPw = ($share2.share.hasPassword -eq $true) }
+Check "创建带密码目录分享" ($r.Status -eq 201 -and $token2.Length -eq 32 -and $hasPw) $r.Text
+
+$r = Invoke-Api -Path ("/s/" + $token2 + "/meta") -Anonymous -Jar $pubJar2
+Check "加密分享 meta locked=true" ($r.Status -eq 200 -and $r.Text -match '"locked":true') $r.Text
+
+$r = Invoke-Api -Path ("/s/" + $token2 + "/download") -Anonymous -Jar $pubJar2
+Check "未解锁下载 → 401 EFORBIDDEN" ($r.Status -eq 401 -and $r.Text -match "EFORBIDDEN") ("status=" + $r.Status)
+
+# 解锁：错一次（成功后会 Reset 限速计数）
+$badBody = New-TempPath ".json"
+Write-JsonFile @{ password = "wrong-pass" } $badBody
+$r = Invoke-Api -Method "POST" -Path ("/s/" + $token2 + "/unlock") -BodyFile $badBody -ExtraHeaders @("Content-Type: application/json") -Anonymous -Jar $pubJar2
+Check "密码错 → 401 EAUTH" ($r.Status -eq 401 -and $r.Text -match "EAUTH") ("status=" + $r.Status)
+
+$okBody = New-TempPath ".json"
+Write-JsonFile @{ password = "smoke-pass" } $okBody
+$r = Invoke-Api -Method "POST" -Path ("/s/" + $token2 + "/unlock") -BodyFile $okBody -ExtraHeaders @("Content-Type: application/json") -Jar $pubJar2
+$cookieName = "xs_u_"
+if ($token2.Length -ge 8) { $cookieName = "xs_u_" + $token2.Substring(0, 8) }
+Check "解锁成功 → 200 + 解锁 Cookie" ($r.Status -eq 200 -and (Get-Header $r "set-cookie") -match $cookieName) ("status=" + $r.Status)
+
+# 解锁后目录 ZIP
+$r = Invoke-Api -Path ("/s/" + $token2 + "/zip") -Jar $pubJar2
+$zipShare = New-TempPath ".zip"
+[System.IO.File]::WriteAllBytes($zipShare, $r.Bytes)
+$zipNames2 = @()
+if ($r.Status -eq 200) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $z2 = [System.IO.Compression.ZipFile]::OpenRead($zipShare)
+    try { $zipNames2 = @($z2.Entries | ForEach-Object { $_.FullName }) } finally { $z2.Dispose() }
+}
+$wantShareZip = @("项目资料/2026Q4规划.md", "项目资料/会议记录/2026-12-01-周会.txt")
+$allFound2 = $true
+foreach ($w in $wantShareZip) { if (-not ($zipNames2 -contains $w)) { $allFound2 = $false } }
+Check "解锁后目录 ZIP 条目正确" ($r.Status -eq 200 -and $allFound2) ("status=" + $r.Status + " entries=" + ($zipNames2 -join ","))
+
+# 越界路径
+$r = Invoke-Api -Path ("/s/" + $token2 + "/download?path=..%2Fetc%2Fpasswd") -Jar $pubJar2
+Check "分享内路径逃逸 → 403 EFORBIDDEN" ($r.Status -eq 403 -and $r.Text -match "EFORBIDDEN") ("status=" + $r.Status)
+
+# 撤销 → 公开 404
+$r = Invoke-Api -Method "DELETE" -Path ("/api/share?token=" + $token)
+Check "撤销分享 → 200" ($r.Status -eq 200) $r.Text
+[void](Invoke-Api -Method "DELETE" -Path ("/api/share?token=" + $token2))
+$r = Invoke-Api -Path ("/s/" + $token + "/meta") -Anonymous -Jar $pubJar
+Check "撤销后公开 meta → 404 ENOTFOUND" ($r.Status -eq 404 -and $r.Text -match "ENOTFOUND") ("status=" + $r.Status)
+
+# ============================== 12. 注销 ==============================
 $r = Invoke-Api -Method "POST" -Path "/api/logout"
 Check "logout → 200" ($r.Status -eq 200) $r.Text
 $r = Invoke-Api -Path "/api/me"

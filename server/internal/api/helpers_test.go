@@ -36,6 +36,7 @@ type testAPI struct {
 	srv    *httptest.Server
 	client *http.Client
 	drv    *driver.Local
+	api    *Server
 	data   string
 }
 
@@ -45,6 +46,7 @@ func newTestAPI(t *testing.T, mutate ...func(*config.Config)) *testAPI {
 	root := t.TempDir()
 	cfg := config.Default()
 	cfg.Local.Root = filepath.Join(root, "data")
+	cfg.State.Dir = filepath.Join(root, "state")
 	cfg.Auth.PasswordSHA256 = hashHex(testPassword)
 	cfg.Auth.SessionSecret = testSecret
 	cfg.Auth.SessionTTLHours = 1
@@ -75,7 +77,7 @@ func newTestAPI(t *testing.T, mutate ...func(*config.Config)) *testAPI {
 	}
 	ts := httptest.NewServer(srv.Handler())
 	jar, _ := cookiejar.New(nil)
-	a := &testAPI{t: t, srv: ts, client: &http.Client{Jar: jar}, drv: drv, data: cfg.Local.Root}
+	a := &testAPI{t: t, srv: ts, client: &http.Client{Jar: jar}, drv: drv, api: srv, data: cfg.Local.Root}
 	t.Cleanup(ts.Close)
 	a.loginOK()
 	return a

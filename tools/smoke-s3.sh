@@ -77,6 +77,19 @@ api -X POST -d '{"paths":["/s3smoke/"]}' "$BASE/api/zip" -o "$work/pack.zip"
 python3 -c 'import zipfile,sys; names=zipfile.ZipFile(sys.argv[1]).namelist(); sys.exit(0 if any(n.endswith("测试大文件.bin") for n in names) else 1)' "$work/pack.zip" \
   && ok "ZIP 条目名正确（S3）" || bad "ZIP 条目名"
 
+# 只读分享链接：创建 → 公开 meta（无会话）→ 下载 sha256 → 撤销 → 404
+SH=$(api -X POST -d '{"path":"/s3smoke/测试大文件.bin","expiresInHours":1}' "$BASE/api/share")
+TOK=$(echo "$SH" | jget "d['share']['token']")
+[ -n "$TOK" ] && ok "创建分享（token=${TOK:0:8}…）" || bad "创建分享：$SH"
+api "$BASE/s/$TOK/meta" > "$work/share-meta.json"
+python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if d.get("locked") is False and d.get("name")=="测试大文件.bin" else 1)' "$work/share-meta.json" \
+  && ok "公开 meta（无会话）" || bad "公开 meta：$(cat "$work/share-meta.json")"
+api -o "$work/share-dl.bin" "$BASE/s/$TOK/download"
+[ "$(sha256sum "$work/blob.bin" | cut -d' ' -f1)" = "$(sha256sum "$work/share-dl.bin" | cut -d' ' -f1)" ] \
+  && ok "分享下载 sha256 一致" || bad "分享下载不一致"
+api -X DELETE "$BASE/api/share?token=$TOK" | grep -q '"ok":true' && ok "撤销分享" || bad "撤销分享"
+[ "$(code -o /dev/null "$BASE/s/$TOK/meta")" = 404 ] && ok "撤销后公开 meta → 404" || bad "撤销后 meta"
+
 # 软删目录（有子文件）——这条覆盖 SeaweedFS 的「非空目录 marker 删除」路径。
 R=$(api -X POST -d '{"paths":["/s3smoke/"]}' "$BASE/api/delete")
 echo "$R" | grep -q '"ok":true' && ok "软删目录到回收站" || bad "软删：$R"

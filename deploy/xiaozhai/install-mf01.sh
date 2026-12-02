@@ -28,8 +28,10 @@ PORT="${XDRIVE_PORT:-13002}"
 say() { printf '[install-mf01] %s\n' "$*"; }
 
 say "1/5 目录"
-mkdir -p "$ROOT" "$ROOT/data" "$ROOT/.uploads" "$CONF_DIR"
+mkdir -p "$ROOT" "$ROOT/data" "$ROOT/.uploads" "$ROOT/state" "$CONF_DIR"
 chmod 700 "$CONF_DIR" "$ROOT"
+# 分享记录（shares.json）落在这里：只给服务账号读写
+chmod 700 "$ROOT/state" 2>/dev/null || true
 
 say "2/5 生产配置"
 if [ -f "$CONF" ]; then
@@ -65,6 +67,7 @@ else
     "chunk_bytes": 8388608,
     "zip_max_entries": 20000
   },
+  "state": { "dir": "$ROOT/state" },
   "log": { "level": "info" }
 }
 JSON

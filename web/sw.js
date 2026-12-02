@@ -31,6 +31,7 @@ const PRECACHE = [
   "index.html",
   "manifest.webmanifest",
   "css/app.css",
+  "css/navfx.css",
   "vendor/xui/css/tokens.css",
   "vendor/xui/css/reset.css",
   "vendor/xui/css/motion.css",
@@ -57,9 +58,11 @@ const PRECACHE = [
   "js/upload.js",
   "js/clipboard.js",
   "js/download.js",
+  "js/share.js",
   "js/preview.js",
   "js/keys.js",
   "js/app.js",
+  "js/navfx.js",
   "js/pwa.js",
   "icons/favicon.svg",
   "icons/icon-192.png",
@@ -146,6 +149,12 @@ function isApi(url) {
   return url.pathname.indexOf("/api/") === 0 || url.pathname === "/api";
 }
 
+/* 公开分享页/下载一律直连：它们可能带密码、会过期、可能是 Range 大文件，
+ * 一律不能进 SW 缓存（否则撤销/过期后仍能从缓存打开）。 */
+function isShare(url) {
+  return url.pathname === "/s" || url.pathname.indexOf("/s/") === 0;
+}
+
 function isNavigation(request, url) {
   if (request.mode === "navigate") return true;
   return request.destination === "document" && !isApi(url);
@@ -164,6 +173,9 @@ self.addEventListener("fetch", function (event) {
 
   /* /api/ 一律直连：网盘的数据不能被缓存（会话、Range、流式 ZIP 都是） */
   if (isApi(url)) return;
+
+  /* /s/ 同样直连：分享页有有效期与密码，下载可能是 Range 大文件 */
+  if (isShare(url)) return;
 
   /* build.json 永远回源，否则「换版本自动刷新」会被自己缓存住 */
   if (url.pathname.replace(/^.*\//, "") === "build.json") return;
