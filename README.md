@@ -2,6 +2,9 @@
 
 > 个人网盘：**类 Windows 资源管理器的网页端** + 可接 **本地磁盘 / SeaweedFS / 腾讯云 COS** 的服务端。
 > 零构建纯静态前端 + 纯 stdlib Go 后端；能装进 [XShell](../XShell) 托盘当远程 PWA 用。
+>
+> **2026-12-02 起**：静态前端发布到香港 `https://netdisk.xiaochengxu.dev`；Go 后端改为**可选插件**，
+> 下载与说明在 <https://plugins.xiaochengxu.dev/plugins/xdrive-server/>。不启动插件时前端只能浏览静态界面。
 
 线上：**<https://netdisk.xiaochengxu.dev>**（需要登录；密码在 mf01 的 `~/xdrive/INITIAL-PASSWORD.txt`，改完请删掉）
 生产存储：**mf01 上的专用 SeaweedFS**（`xdrive-seaweedfs` 容器，S3 网关只绑 `127.0.0.1:18333`，数据在 `~/xdrive/seaweedfs-data`）。

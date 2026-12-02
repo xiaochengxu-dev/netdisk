@@ -52,14 +52,12 @@ docs/              架构、API、XShell 本地应用协议
 
 ## 4. 发布
 
-`git push` main → webhook（mf01 `~/webhook`）→ `projects/netdisk.sh`：
+`git push` main → webhook（mf01 `~/webhook`）→ `projects/netdisk-static.sh`：
 
-1. `node tools/check-web.js` + `go vet` + `go test`；
-2. `GOOS=linux go build`（mf01 上 Go 在 `~/.local/go/bin`）；
-3. 静态站 `rsync -a --delete web/ → ~/zhai-demo/nginx/html/netdisk/`（排除 `vendor/` 的 `.map`、`node_modules`；
-   `web/` 先经 `inject_build_id` 注入 build-id，再跑 `node tools/precompress-web.js` 生成 `.gz`）；
-4. vhost `rsync deploy/xiaozhai/90-netdisk.conf → conf.d/` + `nginx -t` + reload；
-5. `systemctl --user restart xdrive`（unit 在 `deploy/xiaozhai/xdrive.service`）；
-6. 线上自校验：`/api/healthz`、`/`、`/sw.js` 的 build-id 一致。
+1. `node tools/check-web.js` 前端门禁；
+2. 静态站 `inject_build_id` + 预压缩 → 香港 `/srv/sites/xiaochengxu/netdisk/current`；
+3. 公网自校验 `/`、`/manifest.webmanifest`、`build.json`。
 
-手工兜底：`pwsh tools/deploy.ps1`（本机交叉编译 + scp + 重启 + 核对）。
+Go 服务端不再随 push 发布；它作为可选插件单独发到
+<https://plugins.xiaochengxu.dev/plugins/xdrive-server/>（Windows/Linux 二进制 + SHA256）。
+旧的 `projects/netdisk.sh` 保留作后端/插件构建参考。
