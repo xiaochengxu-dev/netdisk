@@ -226,6 +226,44 @@
    * 4. 列表 / 导航
    * ========================================================================== */
 
+  /** 退出登录：吊销服务端会话 + 清本机数据（缓存/最近/剪贴板），回到登录页。 */
+  function logout() {
+    var finish = function () {
+      XD.cache.clear();
+      U.storageSet(RECENT_KEY, "[]");
+      U.storageRemove(CFG.STORAGE.lastPath);
+      try { global.sessionStorage.removeItem("xd.clipboard"); } catch (err) { /* 忽略 */ }
+      S.set({
+        entries: [],
+        selection: [],
+        clipboard: null,
+        meta: {},
+        path: "/",
+        offlineCache: null,
+        history: { items: ["/"], index: 0 },
+        recent: { items: [] }
+      }, "logout");
+      showLogin("");
+      toast("已退出登录", { type: "success" });
+    };
+    try {
+      // 离线时也不要卡住：本地状态照清，服务端会话下次上线自然过期
+      API.logout().then(finish, finish);
+    } catch (err) {
+      toast("退出登录失败：" + API.describe(err), { type: "error" });
+    }
+  }
+
+  /** 只清本机（缓存/最近/剪贴板），不碰服务器上的文件。 */
+  function clearLocalCache() {
+    XD.cache.clear();
+    U.storageSet(RECENT_KEY, "[]");
+    try { global.sessionStorage.removeItem("xd.clipboard"); } catch (err) { /* 忽略 */ }
+    S.set({ clipboard: null, offlineCache: null }, "cache");
+    if (S.get().view === "recent") render();
+    toast("已清空本机缓存；服务器上的文件不受影响", { type: "success" });
+  }
+
   /**
    * 离线/连不上服务器的横幅：显示当前目录缓存时间；正常在线且最新的加载成功时隐藏。
    * 两种触发：navigator.onLine=false（真离线）；onLine=true 但请求没有任何响应（服务器/网络不通）。
@@ -1404,8 +1442,13 @@
       U.storageSet(CFG.STORAGE.theme, mode);
     });
 
-    U.on($("btnSelDownload"), "click", function () { downloadSelection(); });
-    U.on($("btnSelRestore"), "click", function () {
+    U.on($("btnMore"), "click", function (ev) {
+      if (ev) ev.stopPropagation();
+      var rect = this.getBoundingClientRect();
+      XD.menus.moreMenu(Math.max(8, rect.right - 220), rect.bottom + 6);
+    });
+
+    U.on($("btnSelDownload"), "click", function () { downloadSelection(); });    U.on($("btnSelRestore"), "click", function () {
       restoreTrash(S.get().selection.slice());
     });
     U.on($("btnSelDelete"), "click", function () {
@@ -1818,6 +1861,8 @@
     restoreTrash: restoreTrash,
     purgeTrash: purgeTrash,
     showLogin: showLogin,
+    logout: logout,
+    clearLocalCache: clearLocalCache,
     toast: toast,
     render: render,
     renderEmpty: renderEmpty

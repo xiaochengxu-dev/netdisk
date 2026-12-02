@@ -237,6 +237,58 @@
     global.XUI.ui.menu(items, x, y, onClose);
   }
 
+  /** 右上角「⋯」：账户 / 本机缓存 / 关于。生命周期里最容易缺的就是「退出」和「清缓存」。 */
+  function moreMenu(x, y) {
+    var st = XD.state.get();
+    var meta = st.meta || {};
+    var shell = XD.host.inShell() ? " · XShell" : "";
+    menu([
+      { labelOnly: "账户" + (meta.user ? "：" + meta.user : "") },
+      { label: "退出登录", danger: true, onClick: function () { XD.app.logout(); } },
+      { separator: true },
+      { labelOnly: "本机" },
+      {
+        label: "清空本机缓存",
+        icon: "trash",
+        onClick: function () { XD.app.clearLocalCache(); }
+      },
+      { separator: true },
+      {
+        label: "关于云匣" + shell,
+        icon: "info",
+        onClick: function () { showAbout(); }
+      }
+    ], x, y);
+  }
+
+  function showAbout() {
+    var st = XD.state.get();
+    var meta = st.meta || {};
+    var cache = XD.cache ? XD.cache.stats() : { dirs: 0, items: 0 };
+    // 构建号优先取页面 meta（流水线注入），/api/me 不带它
+    var metaTag = global.document.querySelector('meta[name="build-id"]');
+    var buildId = (metaTag && metaTag.content) || meta.buildId || "";
+    if (buildId === "dev" || buildId === "__BUILD_ID__") buildId = "本地开发（未注入）";
+    var rows = [
+      ["应用", "云匣 XDrive " + (global.XD && XD.config ? XD.config.APP_VERSION : "")],
+      ["运行环境", XD.host.describe()],
+      ["存储后端", meta.driver ? (meta.driver === "s3" ? "对象存储（S3）" : "本地磁盘") : "—"],
+      ["线上构建", buildId || "（未知）"],
+      ["本机目录缓存", cache.dirs + " 个目录 / " + cache.items + " 条目"]
+    ];
+    var html = '<table class="xd-about">' + rows
+      .map(function (r) {
+        return "<tr><th>" + XD.util.escapeHtml(r[0]) + "</th><td>" + XD.util.escapeHtml(String(r[1])) + "</td></tr>";
+      })
+      .join("") + "</table>" +
+      '<p class="xd-about-note">文件保存在你自己的服务器上：清空本机缓存、卸载应用都不会删除文件。</p>';
+    global.XUI.ui.dialog({
+      title: "关于 云匣 XDrive",
+      body: html,
+      actions: [{ label: "好", variant: "primary" }]
+    });
+  }
+
   function backgroundMenu(x, y) {
     var state = XD.state.get();
     var inTrash = state.view === "trash";
@@ -415,6 +467,8 @@
     showProperties: showProperties,
     backgroundMenu: backgroundMenu,
     entryMenu: entryMenu,
+    moreMenu: moreMenu,
+    showAbout: showAbout,
     confirmDelete: confirmDelete,
     copyText: copyText,
     toast: toast

@@ -1417,3 +1417,29 @@
     flex-wrap: wrap;
   }
 }
+
+/* 「关于」对话框里的信息表（生命周期：账户/本机缓存/版本要能看见） */
+.xd-about {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.xd-about th {
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+  padding: 6px 14px 6px 0;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.xd-about td {
+  padding: 6px 0;
+  color: var(--text-1);
+  word-break: break-all;
+}
+.xd-about-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--text-2);
+}
