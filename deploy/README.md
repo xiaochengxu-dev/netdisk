@@ -50,7 +50,7 @@ curl -s 127.0.0.1:13002/api/healthz      # 看 driver 字段
 
 | 项 | 值 |
 |---|---|
-| 静态站 | `~/zhai-demo/nginx/html/netdisk/`（43 个文件，build-id 注入） |
+| 静态站 | `~/zhai-demo/nginx/html/netdisk/`（build-id 注入；发布时 `tools/precompress-web.js` 生成 `*.gz`，nginx `gzip_static` 直接吐） |
 | 服务 | `xdrive.service`（`127.0.0.1:13002`，User=boyce，ProtectSystem=strict） |
 | 存储 | **SeaweedFS**：容器 `xdrive-seaweedfs`（`localhost:5000/aioj/seaweedfs:3.62`），数据 `~/xdrive/seaweedfs-data`，S3 网关 `127.0.0.1:18333`（只绑回环） |
 | 凭据 | `~/xdrive/seaweedfs-s3.json`（600，容器只读挂载）+ `~/.config/xdrive/config.json` 的 `s3.access_key/secret_key` |
