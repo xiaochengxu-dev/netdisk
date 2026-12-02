@@ -177,6 +177,7 @@ func (s *Server) routes() http.Handler {
 	// 分享链接（owner 侧；公开侧在 /s/，见 share_public.go）
 	mux.HandleFunc("POST /api/share", s.handleShareCreate)
 	mux.HandleFunc("GET /api/share", s.handleShareList)
+	mux.HandleFunc("PATCH /api/share", s.handleSharePatch)
 	mux.HandleFunc("DELETE /api/share", s.handleShareRevoke)
 
 	// 未匹配的 /api/* 也走契约错误体（否则 Go 默认返回 text/plain 404）。

@@ -112,6 +112,9 @@ func run() error {
 	logger.Printf("xdrive %s build=%s commit=%s addr=%s driver=%s root=%s",
 		build.Version, build.BuildID, build.Commit, cfg.Addr, drv.Name(), drv.Root())
 
+	// 启动时清理 30 天前的已撤销/已过期分享记录；之后每 24h 一次（见 startCleanupLoop）。
+	srv.PruneShares()
+
 	httpSrv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           srv.Handler(),
@@ -166,6 +169,7 @@ func startCleanupLoop(ctx context.Context, srv *api.Server, logger *log.Logger) 
 	go func() {
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
+		lastSharePrune := time.Now()
 		for {
 			select {
 			case <-loopCtx.Done():
@@ -175,6 +179,11 @@ func startCleanupLoop(ctx context.Context, srv *api.Server, logger *log.Logger) 
 					logger.Printf("upload-cleanup error=%v", err)
 				} else if n > 0 {
 					logger.Printf("upload-cleanup removed=%d", n)
+				}
+				// 分享记录每 24h 清理一次（已撤销/已过期且超过 30 天）。
+				if time.Since(lastSharePrune) >= 24*time.Hour {
+					srv.PruneShares()
+					lastSharePrune = time.Now()
 				}
 			}
 		}

@@ -26,3 +26,7 @@ Thumbs.db
 AGENTS.local.md
 deploy/xdrive/config.local.json
 deploy/xdrive/env.local
+
+# 本机缓存加速器开发用的缓存目录
+/.devcache*/
+

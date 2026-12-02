@@ -87,3 +87,50 @@ rsync -a --delete /tmp/rb/ ~/zhai-demo/nginx/html/netdisk/
 ls -1t ~/webhook/state/backups/netdisk-bin-* | head -2
 install -m 755 <上一个> ~/xdrive/xdrive && sudo systemctl restart xdrive
 ```
+
+---
+
+## 本机缓存加速器（`xdrive-locald`）
+
+> 纯本地只读缓存：不联网、无凭据、只绑 `127.0.0.1`，由 XShell v0.4 的 `svc.*` 动态端口托管。
+> 接口契约见 [docs/LOCALCACHE.md](../docs/LOCALCACHE.md)，壳侧边界见 [docs/XSHELL-LOCAL-APP.md](../docs/XSHELL-LOCAL-APP.md)。
+> 它和服务端 `xdrive`（systemd + `127.0.0.1:13002`）是**两个互不影响的独立命令**，发布流水线不构建它。
+
+**构建（本机，两个产物到 `build/`）**
+
+```powershell
+powershell -File tools/build-locald.ps1
+#   build/xdrive-locald.exe            Windows/amd64 —— XShell 托管的就是它
+#   build/xdrive-locald-linux-amd64    Linux/amd64   —— 备用（本机缓存一般用不到）
+
+# 只构建 Windows 产物
+go -C server build -o ..\build\xdrive-locald.exe .\cmd\xdrive-locald
+```
+
+纯 stdlib、`CGO_ENABLED=0`，产物约 6 MB（`-s -w` 裁剪后）；不占服务器、不需要 nginx/systemd。
+
+**在 XShell 里绑定**
+
+1. manifest 申请 `svc.local` 权限（用户批准后才能安装/启动本地扩展）。
+2. 设置页「本地缓存」选 exe，`args` 模板如下（`{port}` 由壳 `bind 127.0.0.1:0` 动态分配后替换，不要写死端口）：
+
+```json
+{
+  "id": "xdrive-locald",
+  "args": ["-p", "{port}", "-data", "%LOCALAPPDATA%\\XDrive\\cache", "-max-bytes", "2147483648", "-max-file", "268435456"],
+  "health": "/health"
+}
+```
+
+- `{port}` 必须是 `-p` 的**独立参数**；locald 端口必填、0 不允许、只绑 `127.0.0.1`。
+- `health` 填 `/health`（壳实际探测 `https://svc.localhost/xdrive-locald/health`，返回 `{"ok":true,…}`）。
+- `-data` 是否展开 `%LOCALAPPDATA%` 取决于壳；不确定就写绝对路径（例如 `C:\\Users\\<你>\\AppData\\Local\\XDrive\\cache`）。
+- 无鉴权、不加 CORS：安全边界是「只有本 App 的窗口能经 `svc.localhost/<id>` 拿到它」。
+
+**缓存目录**
+
+- 目录**只由 `-data` 决定**：壳/应用传什么就是什么；locald 不读 `%LOCALAPPDATA%`、不猜默认目录（避免不同壳版本落到不同地方）。
+- 建议 `%LOCALAPPDATA%\XDrive\cache`；启动时创建（类 Unix 0700），退出时保留，下次继续用。
+- 布局：`<sha256(网盘路径)>.bin`（原始字节）+ `<sha256(网盘路径)>.json`（`path/size/mtime/etag/createdAt/lastUsed`，0600；Windows 上 0600/0700 是尽力而为，隔离实际靠用户目录 ACL）。
+- 上限：`-max-bytes`（默认 2 GiB，超了按 `lastUsed` 升序 LRU 淘汰，删除只按自家 `<64hex>` 命名）、`-max-file`（默认 256 MiB，超了 PUT 返回 413 且不落盘）。
+- 排查：`GET /status`（entries/bytes/maxBytes/dir）；清空：`POST /purge`（只删本服务创建的缓存文件，目录里别的文件不动）。

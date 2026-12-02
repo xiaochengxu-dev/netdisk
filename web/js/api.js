@@ -281,6 +281,15 @@
     return request("DELETE", "share", { query: { token: token } });
   }
 
+  /** 改期/改密码：只传要改的字段（password: "" = 清除密码）。 */
+  function shareUpdate(token, patch) {
+    var body = { token: token };
+    var p = patch || {};
+    if (p.expiresInHours !== undefined) body.expiresInHours = p.expiresInHours;
+    if (p.password !== undefined) body.password = p.password;
+    return request("PATCH", "share", { body: body });
+  }
+
   /* ---------------- 上传（分片） ---------------- */
 
   function uploadBegin(payload) {
@@ -385,6 +394,7 @@
     shareCreate: shareCreate,
     shareList: shareList,
     shareRevoke: shareRevoke,
+    shareUpdate: shareUpdate,
 
     uploadBegin: uploadBegin,
     uploadPart: uploadPart,

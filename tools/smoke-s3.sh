@@ -87,6 +87,13 @@ python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));sys.exit(0 if d.get("
 api -o "$work/share-dl.bin" "$BASE/s/$TOK/download"
 [ "$(sha256sum "$work/blob.bin" | cut -d' ' -f1)" = "$(sha256sum "$work/share-dl.bin" | cut -d' ' -f1)" ] \
   && ok "分享下载 sha256 一致" || bad "分享下载不一致"
+# v2：分享内浏览（目录分享）+ PATCH 改有效期
+SHD=$(api -X POST -d '{"path":"/s3smoke/","expiresInHours":1}' "$BASE/api/share")
+TOKD=$(echo "$SHD" | jget "d['share']['token']")
+api "$BASE/s/$TOKD/list" | grep -q '测试大文件.bin' && ok "分享内浏览 /list（S3）" || bad "分享内浏览"
+api -X PATCH -d "{\"token\":\"$TOKD\",\"expiresInHours\":24}" "$BASE/api/share" | grep -q '"expiresAt":"' \
+  && ok "PATCH 改有效期（S3）" || bad "PATCH"
+api -X DELETE "$BASE/api/share?token=$TOKD" >/dev/null
 api -X DELETE "$BASE/api/share?token=$TOK" | grep -q '"ok":true' && ok "撤销分享" || bad "撤销分享"
 [ "$(code -o /dev/null "$BASE/s/$TOK/meta")" = 404 ] && ok "撤销后公开 meta → 404" || bad "撤销后 meta"
 

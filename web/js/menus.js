@@ -258,13 +258,16 @@
         icon: "send",
         onClick: function () { XD.share.manageShares(); }
       },
+      XD.localcache && XD.localcache.supported()
+        ? {
+            label: "本机缓存" + (XD.localcache.available() ? "（已启用）" : "") + "…",
+            icon: "layers",
+            onClick: function () { XD.localcache.settings(); }
+          }
+        : null,
       { separator: true },
-      {
-        label: "关于云匣" + shell,
-        icon: "info",
-        onClick: function () { showAbout(); }
-      }
-    ], x, y);
+      { label: "关于云匣" + shell, icon: "info", onClick: function () { showAbout(); } }
+    ].filter(Boolean), x, y);
   }
 
   function showAbout() {

@@ -190,6 +190,7 @@ POST /api/share
       } }
 
 GET  /api/share                 → { "shares": [ …同上（不含 token 以外的敏感字段）… ] }
+PATCH /api/share                → body { "token":"…", "expiresInHours": 24, "password": "" } → { "share": {…} }
 DELETE /api/share?token=…       → { "ok": true }
 ```
 
@@ -197,6 +198,31 @@ DELETE /api/share?token=…       → { "ok": true }
 - `password`：可选，4–64 字符；只存 `sha256(salt + password)`，哨兵值不外泄；`hasPassword:true` 时公开页需先解锁。
 - 同一路径允许创建多个分享（不同有效期/密码），互不影响；单账号分享上限 `500`，超过 → `ELIMIT`。
 - 分享只读：公开端点**没有任何写操作**，且所有相对路径必须落在分享根内（`path.Clean` + 前缀校验，逃逸 → `403 EFORBIDDEN`）。
+
+### 6.1.1 修改已有分享（v2）
+
+```text
+PATCH /api/share
+{ "token": "…", "expiresInHours": 24, "password": "" }
+```
+
+- 三个字段都是「传了才改」：`expiresInHours` 省略 = 不改；`password` 为空串 = **清除密码**，省略 = 不改，非空则必须是 4–64 字符。
+- 改密码会同时让该分享**已发出的解锁 Cookie 全部生效？不会**——实现上解锁 Cookie 绑定 token 而非密码，所以**改密码后旧解锁会话仍有效到过期**；
+  需要立刻踢掉全部人时请「撤销 + 重建」（或先改密码再等 1 小时）。这是已知取舍，UI 文案会提示。
+- 已撤销的分享不能改（`404`）；过期但未撤销的可以改（续期后立刻生效）。
+- 记录保留策略：**撤销或过期超过 30 天**的记录在服务启动/每日清理时删除；`GET /api/share` 默认返回最近 90 天内的记录（分页省略）。
+
+### 6.1.2 分享内浏览（v2）
+
+```text
+GET /s/<token>/list?path=<相对路径>   → 200 { "path":"sub/", "entries":[ {"name":"a.pdf","isDir":false,"size":123,
+                                          "mtime":"2026-12-02T07:13:43Z","kind":"pdf"} ], "truncated":false,
+                                          "crumbs":[ {"name":"文档","path":""}, {"name":"sub","path":"sub/"} ] }
+                                        → 与分享同规则：越界 403、过期 410、锁定 401、未解锁不可列
+```
+
+- 相对路径为空 = 分享根；目录分享在页面上以「面包屑 + 列表」呈现，点目录继续浏览，点文件下载。
+- 条目里的 `path` 一律是**相对分享根**的路径（不暴露服务器绝对路径）。
 
 ### 6.2 公开端点（无需登录；nginx 已把 `/s/` 反代到后端）
 

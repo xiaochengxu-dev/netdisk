@@ -272,3 +272,76 @@ func TestStoreUpdate(t *testing.T) {
 		t.Fatalf("Update 不存在应 ErrNotFound，得到 %v", err)
 	}
 }
+
+// TestStoreListSince 覆盖 GET /api/share 的 90 天窗口语义（按 UpdatedAt 优先）。
+func TestStoreListSince(t *testing.T) {
+	s, _ := newStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	ts := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
+	mk := func(token, created, updated string) {
+		t.Helper()
+		if err := s.Create(&Share{Token: token, CreatedAt: created, UpdatedAt: updated}); err != nil {
+			t.Fatalf("create %s: %v", token, err)
+		}
+	}
+	mk("old-created", ts(-100*24*time.Hour), ts(-100*24*time.Hour))
+	mk("recent-created", ts(-40*24*time.Hour), ts(-40*24*time.Hour))
+	mk("old-but-updated", ts(-100*24*time.Hour), ts(-1*24*time.Hour))
+
+	list := s.ListSince(now.Add(-90 * 24 * time.Hour))
+	got := map[string]bool{}
+	for _, sh := range list {
+		got[sh.Token] = true
+	}
+	if got["old-created"] {
+		t.Fatalf("100 天前创建且未更新不应出现在列表: %v", got)
+	}
+	if !got["recent-created"] || !got["old-but-updated"] {
+		t.Fatalf("最近创建/最近更新应出现: %v", got)
+	}
+}
+
+// TestStorePrune 覆盖 30 天清理：撤销/过期且超期才删，其余保留。
+func TestStorePrune(t *testing.T) {
+	s, dir := newStore(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	ts := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
+	mk := func(token string, revoked bool, created, updated, expires string) {
+		t.Helper()
+		if err := s.Create(&Share{Token: token, CreatedAt: created, UpdatedAt: updated, ExpiresAt: expires, Revoked: revoked}); err != nil {
+			t.Fatalf("create %s: %v", token, err)
+		}
+	}
+	mk("revoked-old", true, ts(-40*24*time.Hour), ts(-40*24*time.Hour), "")
+	mk("expired-old", false, ts(-40*24*time.Hour), ts(-40*24*time.Hour), ts(-35*24*time.Hour))
+	mk("revoked-recent", true, ts(-10*24*time.Hour), ts(-10*24*time.Hour), "")
+	mk("expired-recent", false, ts(-10*24*time.Hour), ts(-10*24*time.Hour), ts(-2*24*time.Hour))
+	mk("active-old", false, ts(-40*24*time.Hour), ts(-40*24*time.Hour), "")
+	mk("permanent", false, ts(-400*24*time.Hour), ts(-400*24*time.Hour), "")
+
+	if removed := s.Prune(now, 30*24*time.Hour); removed != 2 {
+		t.Fatalf("Prune removed=%d want=2", removed)
+	}
+	for _, tok := range []string{"revoked-old", "expired-old"} {
+		if _, ok := s.Get(tok); ok {
+			t.Fatalf("%s 应被清理", tok)
+		}
+	}
+	for _, tok := range []string{"revoked-recent", "expired-recent", "active-old", "permanent"} {
+		if _, ok := s.Get(tok); !ok {
+			t.Fatalf("%s 不应被清理", tok)
+		}
+	}
+	// 落盘：重开后仍只有 4 条
+	s2, err := Open(dir, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s2.List()) != 4 {
+		t.Fatalf("重开后记录数=%d want=4", len(s2.List()))
+	}
+	// 幂等：再跑一次不删任何东西
+	if removed := s.Prune(now, 30*24*time.Hour); removed != 0 {
+		t.Fatalf("第二次 Prune removed=%d want=0", removed)
+	}
+}

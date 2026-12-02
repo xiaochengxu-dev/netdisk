@@ -56,6 +56,8 @@ type Share struct {
 	IsDir     bool   `json:"isDir"`
 	Size      int64  `json:"size"`
 	CreatedAt string `json:"createdAt"`
+	// UpdatedAt 记录最后一次修改/撤销时间（v2 的 30 天清理与 90 天列表窗口用）。
+	UpdatedAt string `json:"updatedAt,omitempty"`
 	// ExpiresAt 为空表示永久有效；过期后记录仍保留（列表可见，公开访问 410）。
 	ExpiresAt string `json:"expiresAt,omitempty"`
 	// PassSalt/PassHash 只存 sha256(salt||password)，永不回包、永不落日志。
@@ -81,6 +83,25 @@ func (s *Share) Expired(now time.Time) bool {
 
 // ExpiresText 返回给 JSON 的 expiresAt（null 由调用方处理空串）。
 func (s *Share) ExpiresText() string { return s.ExpiresAt }
+
+// LastTouched 返回最后活动时间（UpdatedAt 优先，其次 CreatedAt）。
+func (s *Share) LastTouched() time.Time {
+	if t := parseShareTime(s.UpdatedAt); !t.IsZero() {
+		return t
+	}
+	return parseShareTime(s.CreatedAt)
+}
+
+func parseShareTime(v string) time.Time {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return time.Time{}
+	}
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		return t
+	}
+	return time.Time{}
+}
 
 // Token8 返回日志里允许出现的 token 前缀。
 func Token8(token string) string {
@@ -279,6 +300,9 @@ func (s *Store) Create(sh *Share) error {
 	if sh.CreatedAt == "" {
 		sh.CreatedAt = model.FormatTime(s.now())
 	}
+	if sh.UpdatedAt == "" {
+		sh.UpdatedAt = sh.CreatedAt
+	}
 	s.shares[sh.Token] = sh
 	if err := s.persistLocked(); err != nil {
 		delete(s.shares, sh.Token)
@@ -325,6 +349,7 @@ func (s *Store) Revoke(token string) error {
 	}
 	cp := *cur
 	cp.Revoked = true
+	cp.UpdatedAt = model.FormatTime(s.now())
 	s.shares[token] = &cp
 	if err := s.persistLocked(); err != nil {
 		s.shares[token] = cur
@@ -364,4 +389,62 @@ func (s *Store) ActiveCount() int {
 		}
 	}
 	return n
+}
+
+// ListSince 返回最近活动时间（UpdatedAt/CreatedAt）不早于 cutoff 的记录副本，
+// 按创建时间倒序。v2 的 GET /api/share 用 90 天窗口，避免列表无限长。
+func (s *Store) ListSince(cutoff time.Time) []*Share {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]*Share, 0, len(s.shares))
+	for _, sh := range s.shares {
+		if !sh.LastTouched().IsZero() && sh.LastTouched().Before(cutoff) {
+			continue
+		}
+		cp := *sh
+		out = append(out, &cp)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
+	return out
+}
+
+// Prune 删除「已撤销或已过期，且对应时间早于 now-olderThan」的记录（v2 的 30 天清理）。
+//
+// 撤销记录用 UpdatedAt（缺失回退 CreatedAt）判定；过期记录用 ExpiresAt 判定。
+// 没有任何时间信息的记录不删（宁可保留也不误删）。返回删除条数。
+func (s *Store) Prune(now time.Time, olderThan time.Duration) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cutoff := now.Add(-olderThan)
+	removed := make(map[string]*Share)
+	for tok, sh := range s.shares {
+		if !sh.Revoked && !sh.Expired(now) {
+			continue
+		}
+		var ts time.Time
+		if sh.Revoked {
+			ts = sh.LastTouched()
+		} else {
+			ts = parseShareTime(sh.ExpiresAt)
+		}
+		if ts.IsZero() || !ts.Before(cutoff) {
+			continue
+		}
+		removed[tok] = sh
+		delete(s.shares, tok)
+	}
+	if len(removed) == 0 {
+		return 0
+	}
+	if err := s.persistLocked(); err != nil {
+		// 落盘失败就回滚，避免「内存删了、文件还在」的不一致。
+		for tok, sh := range removed {
+			s.shares[tok] = sh
+		}
+		if s.warn != nil {
+			s.warn("WARN share-prune 持久化失败，已回滚: %v", err)
+		}
+		return 0
+	}
+	return len(removed)
 }

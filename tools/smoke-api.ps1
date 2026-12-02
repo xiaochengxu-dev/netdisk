@@ -415,6 +415,21 @@ Check "加密分享 meta locked=true" ($r.Status -eq 200 -and $r.Text -match '"l
 $r = Invoke-Api -Path ("/s/" + $token2 + "/download") -Anonymous -Jar $pubJar2
 Check "未解锁下载 → 401 EFORBIDDEN" ($r.Status -eq 401 -and $r.Text -match "EFORBIDDEN") ("status=" + $r.Status)
 
+$r = Invoke-Api -Path ("/s/" + $token2 + "/list") -Anonymous -Jar $pubJar2
+Check "锁定分享 /list → 401" ($r.Status -eq 401) ("status=" + $r.Status)
+
+# v2 PATCH：改密码 + 改有效期（原密码随即失效）
+$patchBody = New-TempPath ".json"
+Write-JsonFile @{ token = $token2; password = "smoke-pass-2"; expiresInHours = 48 } $patchBody
+$r = Invoke-Api -Method "PATCH" -Path "/api/share" -BodyFile $patchBody
+$patchOk = ($r.Status -eq 200) -and ($r.Text -match '"hasPassword":true') -and ($r.Text -match '"expiresAt":"')
+Check "PATCH 改密码+改有效期 → 200" $patchOk $r.Text
+
+$oldBody = New-TempPath ".json"
+Write-JsonFile @{ password = "smoke-pass" } $oldBody
+$r = Invoke-Api -Method "POST" -Path ("/s/" + $token2 + "/unlock") -BodyFile $oldBody -ExtraHeaders @("Content-Type: application/json") -Anonymous -Jar $pubJar2
+Check "PATCH 后原密码失效 → 401 EAUTH" ($r.Status -eq 401 -and $r.Text -match "EAUTH") ("status=" + $r.Status)
+
 # 解锁：错一次（成功后会 Reset 限速计数）
 $badBody = New-TempPath ".json"
 Write-JsonFile @{ password = "wrong-pass" } $badBody
@@ -422,11 +437,29 @@ $r = Invoke-Api -Method "POST" -Path ("/s/" + $token2 + "/unlock") -BodyFile $ba
 Check "密码错 → 401 EAUTH" ($r.Status -eq 401 -and $r.Text -match "EAUTH") ("status=" + $r.Status)
 
 $okBody = New-TempPath ".json"
-Write-JsonFile @{ password = "smoke-pass" } $okBody
+Write-JsonFile @{ password = "smoke-pass-2" } $okBody
 $r = Invoke-Api -Method "POST" -Path ("/s/" + $token2 + "/unlock") -BodyFile $okBody -ExtraHeaders @("Content-Type: application/json") -Jar $pubJar2
 $cookieName = "xs_u_"
 if ($token2.Length -ge 8) { $cookieName = "xs_u_" + $token2.Substring(0, 8) }
 Check "解锁成功 → 200 + 解锁 Cookie" ($r.Status -eq 200 -and (Get-Header $r "set-cookie") -match $cookieName) ("status=" + $r.Status)
+
+# v2：目录页（面包屑 + 列表）与 /list
+$r = Invoke-Api -Path ("/s/" + $token2 + "/") -Jar $pubJar2
+$dirPageOk = ($r.Status -eq 200) -and ($r.Text -match "会议记录") -and ($r.Text -match "\?path=") -and ($r.Text -match "打包下载本目录 ZIP")
+Check "目录分享页面含子目录链接与 ZIP" $dirPageOk ("status=" + $r.Status)
+
+$r = Invoke-Api -Path ("/s/" + $token2 + "/list") -Jar $pubJar2
+$listOk = $false
+$listNames = ""
+if ($r.Status -eq 200) {
+    $lj = Get-Json $r
+    if ($null -ne $lj) {
+        $listNames = (@($lj.entries | ForEach-Object { $_.name }) -join ",")
+        $dirHit = @($lj.entries | Where-Object { $_.isDir -eq $true -and $_.name -eq "会议记录" })
+        $listOk = (@($lj.entries | ForEach-Object { $_.name }) -contains "2026Q4规划.md") -and ($dirHit.Count -eq 1) -and (@($lj.crumbs).Count -ge 1)
+    }
+}
+Check "/list 条目与面包屑正确" $listOk ("status=" + $r.Status + " entries=" + $listNames)
 
 # 解锁后目录 ZIP
 $r = Invoke-Api -Path ("/s/" + $token2 + "/zip") -Jar $pubJar2
@@ -453,6 +486,10 @@ Check "撤销分享 → 200" ($r.Status -eq 200) $r.Text
 [void](Invoke-Api -Method "DELETE" -Path ("/api/share?token=" + $token2))
 $r = Invoke-Api -Path ("/s/" + $token + "/meta") -Anonymous -Jar $pubJar
 Check "撤销后公开 meta → 404 ENOTFOUND" ($r.Status -eq 404 -and $r.Text -match "ENOTFOUND") ("status=" + $r.Status)
+
+# v2：撤销后 PATCH → 404
+$r = Invoke-Api -Method "PATCH" -Path "/api/share" -BodyFile $patchBody
+Check "撤销后 PATCH → 404" ($r.Status -eq 404) ("status=" + $r.Status)
 
 # ============================== 12. 注销 ==============================
 $r = Invoke-Api -Method "POST" -Path "/api/logout"

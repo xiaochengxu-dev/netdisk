@@ -28,7 +28,8 @@
 | 部分类型预览 | 图片（缩放/旋转）、视频/音频（Range 拖动）、PDF、文本/代码、Markdown |
 | 断网也能看目录 | 最近浏览过的目录列表落 localStorage，离线/连不上服务器时**只读**打开并显示缓存时间；恢复网络自动刷新（写操作提示需要联网） |
 | 账户与本机 | 右上角「⋯」：退出登录（吊销会话 + 清本机数据）、清空本机缓存、关于（版本/存储后端/构建号/缓存条数） |
-| 分享链接（只读） | 文件/文件夹右键 →「创建分享链接…」：可选有效期（1 小时/1 天/7 天/永久）+ 访问密码；公开页 `https://…/s/<token>` 服务端渲染、零外链；随时可撤销（立刻 404） |
+| 分享链接（只读） | 文件/文件夹右键 →「创建分享链接…」：可选有效期（1 小时/1 天/7 天/永久）+ 访问密码；公开页 `https://…/s/<token>` 服务端渲染、零外链、目录可逐层浏览；随时可改期/改密码/撤销（立刻生效） |
+| 本机缓存（可选） | XShell v0.4+ 里可绑定 `xdrive-locald`：看过的文本/图片/PDF 在**本机**留一份只读缓存，第二次秒开、断网也能看；单文件 ≤32 MiB、LRU 上限 2 GiB，可一键清空（见 [docs/LOCALCACHE.md](docs/LOCALCACHE.md)） |
 | 三后端一个接口 | `Driver`：`local`（磁盘）/ `s3`（SeaweedFS、COS 同一实现，差别只在 endpoint/region/path_style） |
 | 安全 | 会话签名 Cookie、`/api/*` 全鉴权、CSRF 头、路径逃逸拦截、ZIP 条目名防穿越、凭据只在服务器上 |
 
@@ -95,7 +96,7 @@ $p = '你的密码'; ( [BitConverter]::ToString( [Security.Cryptography.SHA256]:
 ```text
 server/          Go 服务端（纯 stdlib；cmd/xdrive + internal/{api,auth,config,driver,model,pathutil}）
 web/             纯静态前端（index.html + js/*.js + css/app.css + vendor/xui + sw.js + manifest）
-docs/            架构决策 / API 契约 / XShell 应用生命周期 / 本地扩展与端口治理
+docs/            架构决策 / API 契约 / XShell 应用生命周期 / 本地扩展与端口治理 / 本机缓存契约
 deploy/          mf01 vhost、systemd unit、安装脚本、配置模板
 tools/           本地服务、门禁、mock API、部署兜底
 ```

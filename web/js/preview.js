@@ -214,7 +214,6 @@
 
     if (kind === "image") {
       var img = U.el("img", "xd-preview-image");
-      img.src = url;
       img.alt = entry.name || "";
       img.draggable = false;
       img.addEventListener("load", function () {
@@ -225,6 +224,7 @@
       });
       el.body.appendChild(img);
       paintImage();
+      loadImage(img, entry, url);
       return;
     }
 
@@ -262,36 +262,9 @@
 
     if (kind === "markdown" || kind === "text" || kind === "other") {
       setMessage("fileText", "正在读取文本…", "");
-      API.text(entry.path, XD.config.TEXT_MAX).then(function (res) {
+      loadText(entry).then(function (out) {
         if (rid !== model.requestId) return;
-        el.body.innerHTML = "";
-        var text = (res && res.text) || "";
-        if (kind === "markdown") {
-          var md = U.el("div", "xd-preview-md");
-          md.innerHTML = renderMarkdown(text);
-          el.body.appendChild(md);
-        } else {
-          var wrap = U.el("div", "xd-preview-text");
-          var code = U.el("div", "xd-preview-code");
-          var lines = text.split("\n");
-          var maxLines = 8000;
-          if (lines.length > maxLines) lines = lines.slice(0, maxLines);
-          var gutter = U.el("div", "xd-preview-lines");
-          var src = U.el("div", "xd-preview-src");
-          var numbers = [];
-          for (var i = 1; i <= lines.length; i += 1) numbers.push(i);
-          gutter.textContent = numbers.join("\n");
-          src.textContent = lines.join("\n");
-          code.appendChild(gutter);
-          code.appendChild(src);
-          wrap.appendChild(code);
-          el.body.appendChild(wrap);
-        }
-        var notes = [];
-        if (res && res.encoding && res.encoding !== "utf-8") notes.push("编码 " + res.encoding);
-        if (res && res.truncated) notes.push("仅显示前 " + F.size(XD.config.TEXT_MAX));
-        if (lines && lines.length > 8000) notes.push("行数过多，仅渲染前 8000 行");
-        el.foot.textContent = notes.join(" · ") || (res && res.bytes ? F.size(res.bytes) : "");
+        paintText(kind, out.text, out.meta);
       }).catch(function (err) {
         if (rid !== model.requestId) return;
         if (err && err.code === "EINVAL") {
@@ -304,6 +277,77 @@
     }
 
     setMessage("file", "这个类型暂时不能预览", "点下面的按钮下载到本地打开。");
+  }
+
+  /** 图片读穿：本机缓存命中直接出（秒开、可离线），否则远程并在成功后回填。 */
+  function loadImage(img, entry, url) {
+    var lc = XD.localcache;
+    if (!lc || !lc.available()) {
+      img.src = url;
+      return;
+    }
+    lc.get(entry.path).then(function (blob) {
+      if (blob) {
+        img.src = URL.createObjectURL(blob);
+        return true;
+      }
+      img.src = url;
+      lc.fillFromUrl(entry.path, url, entry);
+      return false;
+    }).catch(function () {
+      img.src = url;
+    });
+  }
+
+  /** 文本读穿：命中缓存直接渲染；回源成功后把「已转码的 UTF-8 文本」写回本地。 */
+  function loadText(entry) {
+    var lc = XD.localcache;
+    if (lc && lc.available()) {
+      return lc.getText(entry.path).then(function (text) {
+        if (text != null && text !== "") return { text: text, meta: { cached: true } };
+        return fetchText(entry);
+      });
+    }
+    return fetchText(entry);
+  }
+
+  function fetchText(entry) {
+    return API.text(entry.path, XD.config.TEXT_MAX).then(function (res) {
+      var text = (res && res.text) || "";
+      var lc = XD.localcache;
+      if (lc && lc.available()) lc.putText(entry.path, text, entry.mtime);
+      return { text: text, meta: res || {} };
+    });
+  }
+
+  function paintText(kind, text, meta) {
+    el.body.innerHTML = "";
+    if (kind === "markdown") {
+      var md = U.el("div", "xd-preview-md");
+      md.innerHTML = renderMarkdown(text);
+      el.body.appendChild(md);
+    } else {
+      var wrap = U.el("div", "xd-preview-text");
+      var code = U.el("div", "xd-preview-code");
+      var lines = text.split("\n");
+      var maxLines = 8000;
+      if (lines.length > maxLines) lines = lines.slice(0, maxLines);
+      var gutter = U.el("div", "xd-preview-lines");
+      var src = U.el("div", "xd-preview-src");
+      var numbers = [];
+      for (var i = 1; i <= lines.length; i += 1) numbers.push(i);
+      gutter.textContent = numbers.join("\n");
+      src.textContent = lines.join("\n");
+      code.appendChild(gutter);
+      code.appendChild(src);
+      wrap.appendChild(code);
+      el.body.appendChild(wrap);
+    }
+    var notes = [];
+    if (meta && meta.cached) notes.push("本机缓存");
+    if (meta && meta.encoding && meta.encoding !== "utf-8") notes.push("编码 " + meta.encoding);
+    if (meta && meta.truncated) notes.push("仅显示前 " + F.size(XD.config.TEXT_MAX));
+    el.foot.textContent = notes.join(" · ") || (meta && meta.bytes ? F.size(meta.bytes) : "");
   }
 
   /* ==========================================================================

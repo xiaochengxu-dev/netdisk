@@ -170,12 +170,20 @@
             "</div>" +
             '<div class="xd-share-row-actions">' +
             '<button class="xui-btn is-sm" type="button" data-act="copy">复制链接</button>' +
+            '<button class="xui-btn is-sm" type="button" data-act="expiry">改期</button>' +
+            '<button class="xui-btn is-sm" type="button" data-act="password">' +
+            (share.hasPassword ? "改密码" : "加密码") +
+            "</button>" +
             '<button class="xui-btn is-sm is-danger" type="button" data-act="revoke">撤销</button>' +
             "</div>" +
             "</div>"
           );
         })
         .join("");
+
+      function reload() {
+        return API.shareList().then(function (res) { paint((res && res.shares) || []); });
+      }
 
       listEl.addEventListener("click", function (ev) {
         var btn = ev.target;
@@ -195,6 +203,73 @@
           });
           return;
         }
+
+        if (act === "expiry") {
+          var opts = EXPIRY.map(function (item) {
+            return '<option value="' + item.hours + '">' + item.label + "</option>";
+          }).join("");
+          var el = global.XUI.ui.dialog({
+            title: "修改有效期",
+            body: '<div class="xd-share-form"><p class="xd-share-name">' + esc(share.name || share.path) +
+              '</p><label class="xd-share-field"><span>新的有效期</span><select id="xdShareExp2">' + opts +
+              '</select></label><p class="xd-share-note">当前：' + esc(fmtExpiry(share)) +
+              "。改成更长时间会立刻生效；缩短到已过期也会立刻失效。</p></div>",
+            actions: [
+              { label: "取消" },
+              {
+                label: "保存",
+                variant: "primary",
+                onClick: function () {
+                  var sel = el.element.querySelector("#xdShareExp2");
+                  var hours = sel ? Number(sel.value) : 168;
+                  API.shareUpdate(token, { expiresInHours: hours }).then(function () {
+                    toast("有效期已更新", { type: "success" });
+                    el.close();
+                    return reload();
+                  }).catch(function (err) { API.reportError(err, "修改失败"); });
+                  return false;
+                }
+              }
+            ]
+          });
+          return;
+        }
+
+        if (act === "password") {
+          var dlg = global.XUI.ui.dialog({
+            title: share.hasPassword ? "修改访问密码" : "添加访问密码",
+            body: '<div class="xd-share-form"><p class="xd-share-name">' + esc(share.name || share.path) +
+              '</p><label class="xd-share-field"><span>新密码（4–64 个字符）</span>' +
+              '<input id="xdSharePass2" type="text" maxlength="64" autocomplete="off" placeholder="留空则清除密码"></label>' +
+              '<p class="xd-share-note">改密码后，已经解锁过的人仍可继续访问到解锁 Cookie 过期（≤1 小时）。' +
+              "要立刻踢掉所有人，请撤销后重建。</p></div>",
+            actions: [
+              { label: "取消" },
+              {
+                label: "保存",
+                variant: "primary",
+                onClick: function () {
+                  var input = dlg.element.querySelector("#xdSharePass2");
+                  var value = input ? String(input.value || "").trim() : "";
+                  if (value && (value.length < 4 || value.length > 64)) {
+                    toast("密码长度需要 4–64 个字符", { type: "warn" });
+                    return false;
+                  }
+                  API.shareUpdate(token, { password: value }).then(function () {
+                    toast(value ? "密码已更新" : "密码已清除", { type: "success" });
+                    dlg.close();
+                    return reload();
+                  }).catch(function (err) { API.reportError(err, "修改失败"); });
+                  return false;
+                }
+              }
+            ]
+          });
+          var passEl = dlg.element.querySelector("#xdSharePass2");
+          if (passEl) passEl.focus();
+          return;
+        }
+
         if (act === "revoke") {
           global.XUI.ui
             .confirm({ title: "撤销分享", message: "撤销后这个链接立刻失效，已发出去的也打不开。", danger: true })
@@ -202,9 +277,7 @@
               if (!yes) return;
               API.shareRevoke(token).then(function () {
                 toast("已撤销", { type: "success" });
-                return API.shareList();
-              }).then(function (res) {
-                paint((res && res.shares) || []);
+                return reload();
               }).catch(function (err) { API.reportError(err, "撤销失败"); });
             });
         }

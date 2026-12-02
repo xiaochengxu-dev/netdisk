@@ -1533,3 +1533,14 @@
   font-size: 13px;
   color: var(--text-2);
 }
+
+/* 本机缓存加速器设置（只在 XShell v0.4+ 出现） */
+.xd-localcache-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.xd-localcache .xd-about {
+  margin: 0;
+}

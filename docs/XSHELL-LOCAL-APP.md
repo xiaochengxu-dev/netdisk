@@ -37,14 +37,17 @@
 
 ## 3. 真要做「本地加速器」时的最小接法
 
-1. 仓库里加 `cmd/xdrive-locald`（复用同一套 driver/存储代码，只做本地缓存与同步）；
-   启动约定：`xdrive-locald -p {port} --data <可写目录>`，`GET /health` 返回 200。
-2. 网盘 manifest 加 `"svc.local"`（会触发用户重新审批 → **提前一个版本在页内告知**）。
-3. 设置页加「本地加速器」块，按 music-player 的范式实现（`app.js` 里就是现成模板）：
-   - `svc.install {id, args:[...,"-p","{port}"], health:"/health"}` → 壳弹框选 exe → 应用存 `serviceExe`；
-   - `svc.start` → 拿 `baseUrl` → 客户端把它当"本地缓存优先"的后端地址；
-   - 停用/卸载 → `svc.stop` / `svc.forget`（**不删 exe**）。
+**已落地的具体例子**：[docs/LOCALCACHE.md](./LOCALCACHE.md)（`xdrive-locald` 只读缓存）：
+
+1. 仓库里加 `cmd/xdrive-locald`（纯本地只读缓存，零出网、零凭据、不碰服务器）；
+   启动约定：`xdrive-locald -p {port} -data <缓存目录>`，`GET /health` 返回 200。
+2. 页面 manifest 加 `"svc.local"`（会触发用户重新审批 → **提前一个版本在页内告知**）。
+3. 设置页按 music-player 的范式实现「安装 / 启动 / 停止 / 卸载登记」（`svc.install` / `svc.start` / …）；
+   页面只写 `https://svc.localhost/localcache/file?...`，端口由壳分配、永不出现。
 4. 降级：`host.has("svc.install")` 为假（老壳/浏览器）→ 隐藏该块，全部走远程 mf01。
+
+> 注意：`svc.local` 是"在本机运行程序"的权限，安装时会单独列一行红字说明；
+> 只有真需要本地进程（例如本缓存、将来的本地同步/转码）才加，不加就用不上。
 
 ## 4. 结论
 

@@ -12,7 +12,9 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -27,6 +29,8 @@ const (
 	maxShareZipBytes int64 = 8 << 30
 	// shareCookieTTL 是解锁 Cookie 的有效期（秒）。
 	shareCookieTTL = 3600
+	// maxShareListEntries 是分享内浏览的单层上限（v2：超过标 truncated）。
+	maxShareListEntries = 2000
 )
 
 // shareTokenPattern 严格限定 token 字符集与长度（24 字节 base64url = 32 字符）。
@@ -41,6 +45,7 @@ func (s *Server) publicRoutes() http.Handler {
 	mux.HandleFunc("GET /s/{token}", s.handleSharePageRedirect)
 	mux.HandleFunc("GET /s/{token}/", s.handleSharePage)
 	mux.HandleFunc("GET /s/{token}/meta", s.handleShareMeta)
+	mux.HandleFunc("GET /s/{token}/list", s.handleShareBrowse)
 	mux.HandleFunc("GET /s/{token}/download", s.handleShareDownload)
 	mux.HandleFunc("GET /s/{token}/zip", s.handleShareZip)
 	mux.HandleFunc("POST /s/{token}/unlock", s.handleShareUnlock)
@@ -353,7 +358,158 @@ func (s *Server) writeSharePathErr(w http.ResponseWriter, r *http.Request, err e
 	s.writeErr(w, r, err)
 }
 
+// shareListEntry 是 GET /s/<t>/list 的条目；Path/Href 一律相对分享根（不泄露服务器路径）。
+type shareListEntry struct {
+	Name  string `json:"name"`
+	IsDir bool   `json:"isDir"`
+	Size  int64  `json:"size"`
+	Mtime string `json:"mtime"`
+	Kind  string `json:"kind"`
+	Path  string `json:"path"`
+	// Href 只给 HTML 模板用（不序列化）。
+	Href string `json:"-"`
+}
+
+// shareCrumb 是分享内浏览的面包屑；根 crumb 的 Path 为空串。
+type shareCrumb struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Href string `json:"-"`
+}
+
+// shareListing 是 GET /s/<t>/list 的响应体。
+type shareListing struct {
+	Path      string           `json:"path"`
+	Entries   []shareListEntry `json:"entries"`
+	Truncated bool             `json:"truncated"`
+	Crumbs    []shareCrumb     `json:"crumbs"`
+}
+
+// buildShareListing 列出分享内某目录（rel 为空 = 分享根）。所有返回路径相对分享根。
+func (s *Server) buildShareListing(ctx context.Context, sh *share.Share, rel string) (*shareListing, error) {
+	target, err := s.resolveSharePath(ctx, sh, rel)
+	if err != nil {
+		return nil, err
+	}
+	rootAbs := pathutil.EnsureDir(sh.Path)
+	curRel := ""
+	if target != rootAbs && target != strings.TrimSuffix(rootAbs, "/") {
+		curRel = strings.TrimPrefix(target, rootAbs)
+		if !strings.HasSuffix(curRel, "/") {
+			curRel += "/"
+		}
+	}
+	entries, err := s.drv.List(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]shareListEntry, 0, len(entries))
+	for _, e := range entries {
+		relPath := strings.TrimPrefix(e.Path, rootAbs)
+		if relPath == "" || strings.HasPrefix(relPath, "/") || relPath == e.Path {
+			continue // 防御：拿不到相对路径就不列
+		}
+		out = append(out, shareListEntry{
+			Name:  e.Name,
+			IsDir: e.IsDir,
+			Size:  e.Size,
+			Mtime: e.Mtime,
+			Kind:  e.Kind,
+			Path:  relPath,
+			Href:  shareEntryHref(sh.Token, relPath, e.IsDir),
+		})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
+		if a == b {
+			return out[i].Name < out[j].Name
+		}
+		return a < b
+	})
+	truncated := false
+	if len(out) > maxShareListEntries {
+		out = out[:maxShareListEntries]
+		truncated = true
+	}
+	return &shareListing{
+		Path:      curRel,
+		Entries:   out,
+		Truncated: truncated,
+		Crumbs:    buildShareCrumbs(sh, curRel),
+	}, nil
+}
+
+// shareEntryHref 生成条目链接：目录进 ?path=，文件走 download?path=。
+func shareEntryHref(token, rel string, isDir bool) string {
+	if isDir {
+		return "/s/" + token + "/?path=" + url.QueryEscape(rel)
+	}
+	return "/s/" + token + "/download?path=" + url.QueryEscape(rel)
+}
+
+// buildShareCrumbs 生成「分享根 → … → 当前目录」的纯链接面包屑。
+func buildShareCrumbs(sh *share.Share, curRel string) []shareCrumb {
+	crumbs := []shareCrumb{{Name: sh.Name, Path: "", Href: "/s/" + sh.Token + "/"}}
+	trimmed := strings.TrimSuffix(curRel, "/")
+	if trimmed == "" {
+		return crumbs
+	}
+	cum := ""
+	for _, seg := range strings.Split(trimmed, "/") {
+		if seg == "" {
+			continue
+		}
+		cum += seg + "/"
+		crumbs = append(crumbs, shareCrumb{
+			Name: seg,
+			Path: cum,
+			Href: "/s/" + sh.Token + "/?path=" + url.QueryEscape(cum),
+		})
+	}
+	return crumbs
+}
+
+// writeShareListErr 把浏览目录的错误映射成契约错误（HTML 模式给错误页）。
+func (s *Server) writeShareListErr(w http.ResponseWriter, r *http.Request, err error, htmlMode bool) {
+	switch {
+	case errors.Is(err, errShareEscaped):
+		s.writeShareErr(w, htmlMode, http.StatusForbidden, codeForbidden, "分享内路径非法")
+	case errors.Is(err, driver.ErrNotFound):
+		s.writeShareErr(w, htmlMode, http.StatusNotFound, codeNotFound, "路径不存在")
+	case errors.Is(err, driver.ErrInvalid):
+		s.writeShareErr(w, htmlMode, http.StatusBadRequest, codeInvalid, "目标不是目录")
+	default:
+		s.writeShareErr(w, htmlMode, http.StatusInternalServerError, codeIO, "读取目录失败")
+	}
+}
+
+// handleShareBrowse 实现 GET /s/<token>/list（v2 分享内浏览）。
+func (s *Server) handleShareBrowse(w http.ResponseWriter, r *http.Request) {
+	sh, unlocked := s.resolveShare(w, r, false)
+	if sh == nil {
+		return
+	}
+	s.auditAccess(r, sh, "list", unlocked)
+	if sh.HasPassword() && !unlocked {
+		writeError(w, codeForbidden, "分享已加密，请先解锁", http.StatusUnauthorized)
+		return
+	}
+	if !sh.IsDir {
+		writeError(w, codeInvalid, "单文件分享不支持浏览", http.StatusBadRequest)
+		return
+	}
+	listing, err := s.buildShareListing(r.Context(), sh, r.URL.Query().Get("path"))
+	if err != nil {
+		s.writeShareListErr(w, r, err, false)
+		return
+	}
+	writeJSON(w, http.StatusOK, listing)
+}
+
 // handleSharePage 实现 GET /s/<token>/（服务端渲染 HTML，零外链零 JS）。
+//
+// 目录分享：面包屑 + 列表（?path= 指定子目录）+「打包下载本目录」；
+// 单文件分享：保持 v1 的单一下载按钮。
 func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
 	sh, unlocked := s.resolveShare(w, r, true)
 	if sh == nil {
@@ -363,10 +519,20 @@ func (s *Server) handleSharePage(w http.ResponseWriter, r *http.Request) {
 		s.writeShareErr(w, true, http.StatusNotFound, codeNotFound, "分享不存在或已撤销")
 		return
 	}
-	s.renderSharePage(w, r, sh, unlocked, "")
+	locked := sh.HasPassword() && !unlocked
+	if sh.IsDir && !locked {
+		listing, err := s.buildShareListing(r.Context(), sh, r.URL.Query().Get("path"))
+		if err != nil {
+			s.writeShareListErr(w, r, err, true)
+			return
+		}
+		s.renderSharePage(w, r, sh, unlocked, "", listing)
+		return
+	}
+	s.renderSharePage(w, r, sh, unlocked, "", nil)
 }
 
-func (s *Server) renderSharePage(w http.ResponseWriter, r *http.Request, sh *share.Share, unlocked bool, errMsg string) {
+func (s *Server) renderSharePage(w http.ResponseWriter, r *http.Request, sh *share.Share, unlocked bool, errMsg string, listing *shareListing) {
 	locked := sh.HasPassword() && !unlocked
 	pageName := sh.Name
 	sizeText := humanSize(sh.Size)
@@ -383,6 +549,16 @@ func (s *Server) renderSharePage(w http.ResponseWriter, r *http.Request, sh *sha
 		ExpiresText: shareExpiresText(sh.ExpiresAt),
 		Locked:      locked,
 		Error:       errMsg,
+	}
+	if listing != nil && !locked {
+		data.Entries = listing.Entries
+		data.Crumbs = listing.Crumbs
+		data.Truncated = listing.Truncated
+		data.Path = listing.Path
+		data.ZipHref = "/s/" + sh.Token + "/zip"
+		if listing.Path != "" {
+			data.ZipHref += "?path=" + url.QueryEscape(listing.Path)
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'")
@@ -451,6 +627,12 @@ type sharePageData struct {
 	ExpiresText string
 	Locked      bool
 	Error       string
+	// v2：目录分享的浏览视图
+	Path      string
+	Entries   []shareListEntry
+	Crumbs    []shareCrumb
+	Truncated bool
+	ZipHref   string
 }
 
 // 分享页样式：暗色为主，跟随 prefers-color-scheme 切亮色；全部内联。
@@ -478,18 +660,34 @@ input[type=password]:focus{border-color:#3b6cf6}
 .err{color:#ff6b6b;font-size:13px;margin:10px 0 0}
 .row{display:flex;gap:10px;align-items:center;margin-top:12px}
 .row .btn{flex:1;text-align:center}
+.crumbs{font-size:13px;color:#9aa4b5;margin:0 0 14px;word-break:break-all}
+.crumbs a{color:#9aa4b5;text-decoration:none}
+.crumbs a:hover{color:#e6e8ee;text-decoration:underline}
+.crumbs .sep{margin:0 6px;color:#4a5261}
+.files{list-style:none;margin:0;padding:0;border-top:1px solid #262b36}
+.files li{display:flex;justify-content:space-between;gap:12px;align-items:center;
+ padding:10px 2px;border-bottom:1px solid #262b36}
+.files a{color:#e6e8ee;text-decoration:none;word-break:break-all}
+.files a:hover{color:#8fb0ff}
+.files .sz{color:#7d8698;font-size:12px;white-space:nowrap}
+.empty{color:#7d8698;font-size:13px;margin:14px 0 0}
 footer{margin-top:22px;color:#5b6474;font-size:12px}
 @media (prefers-color-scheme:light){
  :root{color-scheme:light}
  body{background:#f4f6fa;color:#1b1f27}
  .card{background:#fff;border-color:#e3e7ef;box-shadow:0 8px 30px rgba(20,30,60,.08)}
- .meta,label{color:#5a6474}
+ .meta,label,.crumbs,.crumbs a,.files .sz,.empty{color:#5a6474}
+ .crumbs a:hover,.files a:hover{color:#2b4fd8}
+ .files,.files li{border-color:#e9edf4}
+ .files a{color:#1b1f27}
  input[type=password]{background:#fff;border-color:#d6dbe6;color:#1b1f27}
  footer{color:#8a93a3}
 }
 `
 
-var sharePageTmpl = template.Must(template.New("share-page").Parse(`<!doctype html>
+var sharePageTmpl = template.Must(template.New("share-page").Funcs(template.FuncMap{
+	"human": humanSize,
+}).Parse(`<!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -511,7 +709,18 @@ var sharePageTmpl = template.Must(template.New("share-page").Parse(`<!doctype ht
 <div class="row"><button class="btn" type="submit">解锁</button></div>
 </form>
 {{else}}
-<p><a class="btn" href="/s/{{.Token}}/{{if .IsDir}}zip{{else}}download{{end}}">{{if .IsDir}}打包下载 ZIP{{else}}下载文件{{end}}</a></p>
+{{if .IsDir}}
+{{if .Crumbs}}<nav class="crumbs">{{range $i, $c := .Crumbs}}{{if $i}}<span class="sep">›</span>{{end}}<a href="{{$c.Href}}">{{$c.Name}}</a>{{end}}</nav>{{end}}
+<p><a class="btn" href="{{.ZipHref}}">打包下载本目录 ZIP</a></p>
+{{if .Entries}}
+<ul class="files">
+{{range .Entries}}<li><a href="{{.Href}}">{{.Name}}</a><span class="sz">{{if .IsDir}}目录{{else}}{{human .Size}}{{end}}</span></li>
+{{end}}</ul>
+{{if .Truncated}}<p class="empty">仅显示前 2000 项，请用 ZIP 打包下载。</p>{{end}}
+{{else}}<p class="empty">空目录</p>{{end}}
+{{else}}
+<p><a class="btn" href="/s/{{.Token}}/download">下载文件</a></p>
+{{end}}
 {{end}}
 <footer>该链接只读，由分享者控制有效期与访问密码。</footer>
 </main>

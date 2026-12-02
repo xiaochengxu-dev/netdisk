@@ -59,6 +59,7 @@ const PRECACHE = [
   "js/clipboard.js",
   "js/download.js",
   "js/share.js",
+  "js/localcache.js",
   "js/preview.js",
   "js/keys.js",
   "js/app.js",

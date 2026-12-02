@@ -35,6 +35,7 @@ const API_PORT = Number(arg("port", 8791));
 const WEB_PORT = Number(arg("web", flag("web") ? 8787 : 0));
 const HOST = arg("host", "127.0.0.1");
 const PROXY = arg("proxy", "");
+const LOCALCACHE_UPSTREAM = arg("localcache", "http://127.0.0.1:18760");
 const PASSWORD = arg("password", process.env.XD_MOCK_PASSWORD || "xdrive");
 const QUIET = flag("quiet");
 /* 演示/录屏用：给分片与打包加一点延迟，方便看进度条 */
@@ -1219,15 +1220,24 @@ function removeKey(from) {
  * ========================================================================== */
 
 function proxyRequest(req, res) {
+  proxyTo(PROXY, req, res, "");
+}
+
+/** 通用反代：把 /localcache/* 剥前缀后转给本机 locald（开发/验收用，生产走壳的 svc.localhost）。 */
+function proxyTo(base, req, res, stripPrefix) {
+  let rest = req.url;
+  if (stripPrefix && rest.startsWith(stripPrefix)) rest = rest.slice(stripPrefix.length);
+  if (!rest.startsWith("/")) rest = "/" + rest;
   let target;
   try {
-    target = new URL(req.url, PROXY);
+    target = new URL(rest, base);
   } catch (err) {
     sendJson(res, 500, { error: { code: "EIO", message: "代理地址不合法" } });
     return;
   }
   const lib = target.protocol === "https:" ? https : http;
   const headers = Object.assign({}, req.headers, { host: target.host });
+  delete headers["content-length"];
   const upstream = lib.request({
     protocol: target.protocol,
     hostname: target.hostname,
@@ -1259,6 +1269,13 @@ const server = http.createServer(async (req, res) => {
 
   if (PROXY && (pathname.startsWith("/api/") || pathname === "/s" || pathname.startsWith("/s/"))) {
     proxyRequest(req, res);
+    return;
+  }
+
+  /* 本机缓存加速器的开发通道：/localcache/* → 本地 locald（默认 127.0.0.1:18760）。
+   * 生产里不用这条：页面直接 fetch https://svc.localhost/localcache/...（壳托管）。 */
+  if (pathname === "/localcache" || pathname.startsWith("/localcache/")) {
+    proxyTo(LOCALCACHE_UPSTREAM, req, res, "/localcache");
     return;
   }
 
@@ -1334,6 +1351,13 @@ const STATIC_MIME = {
 function serveStatic(req, res) {
   const url = new URL(req.url, "http://localhost");
   let pathname = decodeURIComponent(url.pathname);
+
+  /* 静态站上的同源本机缓存通道（开发用）：/localcache/* → locald */
+  if (pathname === "/localcache" || pathname.startsWith("/localcache/")) {
+    proxyTo(LOCALCACHE_UPSTREAM, req, res, "/localcache");
+    return;
+  }
+
   if (pathname.endsWith("/")) pathname += "index.html";
 
   const file = path.normalize(path.join(WEB_DIR, pathname));
