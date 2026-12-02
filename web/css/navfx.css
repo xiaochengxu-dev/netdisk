@@ -1,0 +1,61 @@
+/* 目录切换动效：压暗（渐出）→ 加载条 → 揭盖淡入；外加换页后的误点击防护层。
+ *
+ * 颜色只消费 XUI 令牌（本文件不写死色值）；动效时长走 --d-*，
+ * data-motion="reduced" 时 --d-fast 近似 0，过渡自动退化为瞬时。
+ */
+
+/* 换页期间盖住「列头 + 列表」的保护层：拦掉落在旧内容上的点击，光标提示「正在加载」 */
+.xd-content {
+  position: relative;
+}
+
+.xd-navguard {
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-topbar);
+  cursor: progress;
+}
+
+.xd-navbar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  overflow: hidden;
+  background: var(--accent-soft);
+}
+
+.xd-navbar > i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 38%;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  animation: xd-navbar-run 900ms var(--ease) infinite;
+}
+
+@keyframes xd-navbar-run {
+  from { left: -40%; }
+  to { left: 100%; }
+}
+
+/* 旧内容压暗 = 渐出；揭盖时去掉类 = 新内容淡入。
+ * transition 放在基础选择器上，加/去类都能吃到动画。 */
+.xd-listwrap .xui-vlist,
+.xd-listwrap .xd-grid {
+  transition: opacity var(--d-fast) var(--ease);
+}
+
+.xd-listwrap.is-nav-loading .xui-vlist,
+.xd-listwrap.is-nav-loading .xd-grid {
+  opacity: 0.45;
+}
+
+/* 减弱动效：加载条不跑动画，改成静态底条 */
+:root[data-motion="reduced"] .xd-navbar > i {
+  animation: none;
+  width: 100%;
+  opacity: 0.5;
+}
