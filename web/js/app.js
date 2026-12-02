@@ -631,7 +631,9 @@
     }
     return global.XUI.ui.confirm({
       title: all ? "清空回收站" : "彻底删除",
-      message: "选中的 " + count + " 项将被永久删除，无法恢复。",
+      message: all
+        ? "回收站里的 " + count + " 项将被永久删除，无法恢复。"
+        : "选中的 " + count + " 项将被永久删除，无法恢复。",
       confirmLabel: "永久删除",
       danger: true
     }).then(function (okd) {
@@ -1059,7 +1061,7 @@
     }
 
     renderEmpty(null);
-    var isList = state.mode === "list";
+    var isList = state.mode === "list" || state.view === "trash";
     if (list) list.hidden = !isList;
     if (grid) grid.hidden = isList;
 
@@ -1199,11 +1201,33 @@
     var upBtn = $("btnUp");
     if (upBtn) upBtn.disabled = state.path === "/" && state.view === "files";
 
+    /* 回收站视图：上传/新建文件夹/视图切换/排序都没有意义，换成「清空回收站」 */
+    var isTrash = state.view === "trash";
+    var btnUpload = $("btnUpload");
+    if (btnUpload) btnUpload.hidden = isTrash;
+    var btnNewFolder = $("btnNewFolder");
+    if (btnNewFolder) btnNewFolder.hidden = isTrash;
+    var btnTrashEmpty = $("btnTrashEmpty");
+    if (btnTrashEmpty) {
+      btnTrashEmpty.hidden = !isTrash;
+      btnTrashEmpty.disabled = !state.trash.items.length;
+    }
+    var viewseg = global.document.querySelector(".xd-viewseg");
+    if (viewseg) viewseg.hidden = isTrash;
+    var btnSort = $("btnSort");
+    if (btnSort) btnSort.hidden = isTrash;
+
     /* 选中操作条 */
     var selActions = $("selectionActions");
     var selText = $("selectionText");
     var selEntries = selectionEntries();
     if (selActions) selActions.hidden = !selEntries.length;
+    var selDownload = $("btnSelDownload");
+    if (selDownload) selDownload.hidden = isTrash;
+    var selRestore = $("btnSelRestore");
+    if (selRestore) selRestore.hidden = !isTrash;
+    var selDeleteLabel = $("btnSelDelete") ? $("btnSelDelete").querySelector("span:last-child") : null;
+    if (selDeleteLabel) selDeleteLabel.textContent = isTrash ? "彻底删除" : "删除";
     if (selText) {
       if (selEntries.length) {
         var total = selEntries.reduce(function (sum, item) { return sum + (item.isDir ? 0 : Number(item.size) || 0); }, 0);
@@ -1265,10 +1289,6 @@
       driverBadge.textContent = "驱动：" + (state.meta.driver || "—") +
         " · " + (XD.host.inShell() ? XD.host.describe() : "浏览器");
     }
-    var quotaText = $("quotaText");
-    if (quotaText) quotaText.textContent = "占位";
-    var quotaFill = $("quotaFill");
-    if (quotaFill) quotaFill.style.width = "12%";
 
     /* 搜索框回填 */
     var input = $("searchInput");
@@ -1313,10 +1333,14 @@
     });
 
     U.on($("btnSelDownload"), "click", function () { downloadSelection(); });
+    U.on($("btnSelRestore"), "click", function () {
+      restoreTrash(S.get().selection.slice());
+    });
     U.on($("btnSelDelete"), "click", function () {
       if (S.get().view === "trash") purgeTrash(S.get().selection.slice());
       else deletePaths(S.get().selection.slice());
     });
+    U.on($("btnTrashEmpty"), "click", function () { purgeTrash(null); });
 
     var segs = global.document.querySelectorAll(".xd-viewseg .xui-seg-item");
     for (var i = 0; i < segs.length; i += 1) {
@@ -1559,6 +1583,8 @@
 
   function start() {
     if (booted) return;
+    /* 不是完整壳页面（比如 test/selftest.html 只加载模块）就不做装配 */
+    if (!$("mainView")) return;
     booted = true;
 
     registerIcons();

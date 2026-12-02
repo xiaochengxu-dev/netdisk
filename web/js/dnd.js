@@ -284,6 +284,10 @@
       hideMask();
       dragActive = false;
       dragDepth = 0;
+      if (XD.state.get().view === "trash") {
+        XD.menus.toast("回收站里不能上传，请先回到「我的云盘」", { type: "warn" });
+        return;
+      }
       var planPromise = planFromDataTransfer(dt);
       planPromise.then(function (plan) {
         if (!plan.length) {

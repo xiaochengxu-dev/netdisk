@@ -243,18 +243,31 @@
 
 .xd-quota-head {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
   gap: var(--s-2);
   font-size: var(--t-micro-size);
   color: var(--text-2);
 }
 
-.xd-quota-note {
-  margin: 0;
+.xd-quota-value {
   color: var(--text-3);
   font-size: var(--t-micro-size);
-  line-height: var(--t-micro-lh);
+  font-weight: var(--t-weight-regular);
+  white-space: nowrap;
+}
+
+.xd-quota .xui-progress {
+  height: 4px;
+  opacity: 0.55;
+}
+
+.xd-danger-btn {
+  color: var(--danger);
+}
+
+.xd-danger-btn:hover {
+  color: var(--danger-hover);
 }
 
 .xd-driver {

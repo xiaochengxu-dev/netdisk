@@ -303,17 +303,25 @@ func (e *s3APIError) Unwrap() error {
 // s3Error 把 S3 错误响应转成带上下文的错误（不打印凭据；Message 截断到 200 字符）。
 func (s *S3) s3Error(resp *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
-	return s3ErrorFromBody(resp.StatusCode, body)
+	return s3ErrorFromBody(resp.StatusCode, body, resp.Header)
 }
 
 // s3ErrorFromBody 允许调用方先读完 body（例如 CopyObject 的 200 + <Error>）
 // 再构造错误，避免「先丢弃 body 再解析」导致 Code/Message 丢失。
-func s3ErrorFromBody(status int, body []byte) error {
+// Code/Message 优先取 XML 的 <Code>/<Message>，其次取 X-Amz-Error-* 头
+// （部分网关只放在响应头里）。
+func s3ErrorFromBody(status int, body []byte, hdr ...http.Header) error {
 	var parsed struct {
 		Code    string `xml:"Code"`
 		Message string `xml:"Message"`
 	}
 	_ = xml.Unmarshal(body, &parsed)
+	if parsed.Code == "" && len(hdr) > 0 {
+		parsed.Code = hdr[0].Get("X-Amz-Error-Code")
+	}
+	if parsed.Message == "" && len(hdr) > 0 {
+		parsed.Message = hdr[0].Get("X-Amz-Error-Message")
+	}
 	msg := strings.TrimSpace(parsed.Message)
 	if len(msg) > 200 {
 		msg = msg[:200] + "…"

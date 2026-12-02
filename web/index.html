@@ -90,6 +90,11 @@
             <span data-icon="folderPlus" data-icon-size="15"></span>
             <span class="xui-hide-mobile">新建文件夹</span>
           </button>
+          <button id="btnTrashEmpty" class="xui-btn is-sm is-ghost xd-danger-btn" type="button"
+                  title="清空回收站（不可恢复）" hidden>
+            <span data-icon="trash" data-icon-size="15"></span>
+            <span class="xui-hide-mobile">清空回收站</span>
+          </button>
           <button id="btnTheme" class="xui-icon-btn" type="button" title="切换明暗" aria-label="切换明暗"></button>
         </div>
       </header>
@@ -133,15 +138,14 @@
               </button>
             </div>
 
-            <div class="xd-quota">
+            <div class="xd-quota" title="服务端未提供配额接口">
               <div class="xd-quota-head">
                 <span>存储用量</span>
-                <span id="quotaText" class="xd-muted">占位</span>
+                <small id="quotaText" class="xd-quota-value">未提供</small>
               </div>
-              <div class="xui-progress" role="img" aria-label="存储用量（占位）">
-                <div class="xui-progress-fill" id="quotaFill" style="width: 12%"></div>
+              <div class="xui-progress" aria-hidden="true">
+                <div class="xui-progress-fill" id="quotaFill" style="width: 0%"></div>
               </div>
-              <p class="xd-quota-note" id="quotaNote">服务端暂未提供配额接口，这里只做占位。</p>
             </div>
           </div>
 
@@ -161,7 +165,10 @@
               <button class="xui-btn is-sm is-ghost" type="button" id="btnSelDownload">
                 <span data-icon="download" data-icon-size="15"></span><span>下载</span>
               </button>
-              <button class="xui-btn is-sm is-ghost" type="button" id="btnSelDelete">
+              <button class="xui-btn is-sm is-ghost" type="button" id="btnSelRestore" hidden>
+                <span data-icon="restore" data-icon-size="15"></span><span>恢复</span>
+              </button>
+              <button class="xui-btn is-sm is-ghost xd-danger-btn" type="button" id="btnSelDelete">
                 <span data-icon="trash" data-icon-size="15"></span><span>删除</span>
               </button>
             </div>

@@ -59,6 +59,7 @@
 <script src="../js/dnd.js"></script>
 <script src="../js/download.js"></script>
 <script src="../js/preview.js"></script>
+<script src="../js/app.js"></script>
 
 <script>
 /* 自检台：把可以被纯逻辑验证的交互全部钉死。
@@ -284,8 +285,11 @@
   /* ==================================================================
    * 4. 剪贴板载荷
    * ================================================================== */
-  test("剪贴板：copy / cut 多路径编解码", function () {
-    var copy = XD.clipboard.decode(XD.clipboard.encode("copy", ["/文档/a.txt", "/图片/山.png"]));
+  test("剪贴板：copy / cut 多路径编解码（带来源标记）", function () {
+    var raw = XD.clipboard.encode("copy", ["/文档/a.txt", "/图片/山.png"]);
+    var parsed = JSON.parse(raw);
+    eq(parsed.src, "xdrive", "写入时必须带来源标记");
+    var copy = XD.clipboard.decode(raw);
     eq(copy.op, "copy");
     deepEq(copy.paths, ["/文档/a.txt", "/图片/山.png"]);
     var cut = XD.clipboard.decode(XD.clipboard.encode("cut", ["/目录/"]));
@@ -293,13 +297,40 @@
     deepEq(cut.paths, ["/目录/"]);
   });
 
-  test("剪贴板：非法 JSON / 未知 op / 相对路径一律失败", function () {
+  test("剪贴板：非法 JSON / 无来源 / 未知 op / 相对路径一律失败", function () {
     eq(XD.clipboard.decode("not json"), null);
-    eq(XD.clipboard.decode('{"op":"move","paths":["/a"]}'), null);
-    eq(XD.clipboard.decode('{"op":"copy","paths":["relative.txt"]}'), null);
-    eq(XD.clipboard.decode('{"op":"copy","paths":[]}'), null);
-    eq(XD.clipboard.decode('{"op":"copy"}'), null);
+    /* 别的页面/旧版本留下的同形状载荷没有 src，必须当非法 */
+    eq(XD.clipboard.decode('{"op":"copy","paths":["/旧内容.txt"]}'), null);
+    eq(XD.clipboard.decode('{"src":"other","op":"copy","paths":["/a"]}'), null);
+    eq(XD.clipboard.decode('{"src":"xdrive","op":"move","paths":["/a"]}'), null);
+    eq(XD.clipboard.decode('{"src":"xdrive","op":"copy","paths":["relative.txt"]}'), null);
+    eq(XD.clipboard.decode('{"src":"xdrive","op":"copy","paths":[]}'), null);
+    eq(XD.clipboard.decode('{"src":"xdrive","op":"copy"}'), null);
     eq(XD.clipboard.decode(""), null);
+  });
+
+  test("剪贴板：内部记录写进 sessionStorage，刷新后仍能粘（可清理）", function () {
+    eq(typeof XD.clipboard.loadInternal, "function", "需要 loadInternal 以支持刷新恢复");
+    XD.clipboard.clear();
+    eq(window.sessionStorage.getItem(XD.clipboard.INTERNAL_KEY), null, "clear 后会话存储里不该还有载荷");
+    return XD.clipboard.copy(["/文档/项目计划.md"], "cut").then(function () {
+      var stored = window.sessionStorage.getItem(XD.clipboard.INTERNAL_KEY);
+      assertOk(!!stored, "Ctrl+X 应同步写 sessionStorage");
+      var payload = XD.clipboard.decode(stored);
+      eq(payload.op, "cut");
+      deepEq(payload.paths, ["/文档/项目计划.md"]);
+      eq(XD.state.get().clipboard.op, "cut", "内部剪贴板也要同步到 store");
+      /* 模拟整页刷新：内存丢了，会话存储读回来 */
+      XD.state.set({ clipboard: null }, "clipboard");
+      var restored = XD.clipboard.loadInternal();
+      assertOk(!!restored, "loadInternal 应能读回载荷");
+      eq(restored.op, "cut");
+      deepEq(XD.state.get().clipboard.paths, ["/文档/项目计划.md"]);
+      /* 剪切粘贴成功后清掉 */
+      XD.clipboard.clear();
+      eq(window.sessionStorage.getItem(XD.clipboard.INTERNAL_KEY), null);
+      eq(XD.state.get().clipboard, null);
+    });
   });
 
   /* ==================================================================
@@ -472,7 +503,25 @@
   });
 
   /* ==================================================================
-   * 9. 额外：Markdown 安全渲染（预览器）
+   * 9. 回收站视图的守卫（粘贴 / 拖入上传都不该进回收站）
+   * ================================================================== */
+  test("回收站：粘贴与拖入上传都会被拒绝，且不发请求", function () {
+    XD.state.set({ view: "trash", path: "/" }, "test");
+    var before = fetchCalls.length;
+    return XD.clipboard.paste("/").then(function (ok) {
+      eq(ok, false, "回收站里 Ctrl+V 必须被拒绝");
+      eq(fetchCalls.length, before, "拒绝时不应发起 copy/move 请求");
+      return XD.app.addUploadPlan([{ file: null, relPath: "x.txt", name: "x.txt", size: 1 }], "/")
+        .then(function (tasks) {
+          deepEq(tasks, [], "回收站里拖入文件不应生成上传任务");
+          eq(fetchCalls.length, before, "拒绝时不应发起上传请求");
+          XD.state.set({ view: "files" }, "test");
+        });
+    });
+  });
+
+  /* ==================================================================
+   * 10. 额外：Markdown 安全渲染（预览器）
    * ================================================================== */
   test("预览：Markdown 只渲染安全结构，其余全部转义", function () {
     /* 外链在这里用拼接构造：门禁要求页面里不出现明文 http(s):// 资源引用 */
