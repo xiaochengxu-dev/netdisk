@@ -2,8 +2,8 @@
   <title>云匣 XDrive</title>
   <defs>
     <linearGradient id="xd-bg" x1="0" y1="0" x2="0" y2="32" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#4B9BFF"/>
-      <stop offset="1" stop-color="#1E6CE0"/>
+      <stop offset="0" stop-color="#FF7A45"/>
+      <stop offset="1" stop-color="#FF7A45"/>
     </linearGradient>
   </defs>
   <rect width="32" height="32" rx="7" fill="url(#xd-bg)"/>

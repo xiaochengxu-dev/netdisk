@@ -1,7 +1,7 @@
 # 从 icons/favicon.svg 的同一套几何生成 PNG 图标（GDI+，零依赖）。
 #
 # 几何口径（32 网格，与 favicon.svg 一致）：
-#   圆角底板 r=7，渐变 #4B9BFF → #1E6CE0；匣盖 / 匣身描边 2.2；锁扣实心。
+#   圆角底板 r=7，生态品牌色 #FF7A45（与 XNote / XPlayer / XUI 一致）；匣盖 / 匣身描边 2.2；锁扣实心。
 #   maskable 版本把图形缩到 60% 居中、底板铺满全幅（避免被系统裁掉）。
 #
 # 用法：
@@ -20,8 +20,8 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $OutDir) { $OutDir = Join-Path $repoRoot "web\icons" }
 if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Force | Out-Null }
 
-$cTop = [System.Drawing.ColorTranslator]::FromHtml("#4B9BFF")
-$cBottom = [System.Drawing.ColorTranslator]::FromHtml("#1E6CE0")
+$cTop = [System.Drawing.ColorTranslator]::FromHtml("#FF7A45")
+$cBottom = [System.Drawing.ColorTranslator]::FromHtml("#FF7A45")
 $white = [System.Drawing.Color]::White
 
 function New-RoundedPath {
