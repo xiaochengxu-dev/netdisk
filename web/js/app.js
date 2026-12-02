@@ -226,6 +226,27 @@
    * 4. 列表 / 导航
    * ========================================================================== */
 
+  /**
+   * 离线/连不上服务器的横幅：显示当前目录缓存时间；正常在线且最新的加载成功时隐藏。
+   * 两种触发：navigator.onLine=false（真离线）；onLine=true 但请求没有任何响应（服务器/网络不通）。
+   */
+  function paintOfflineChip() {
+    var chip = $("offlineChip");
+    if (!chip) return;
+    var st = S.get();
+    var on = global.navigator.onLine !== false;
+    var at = st.offlineCache || 0;
+    if (on && !at) {
+      chip.hidden = true;
+      return;
+    }
+    chip.hidden = false;
+    var prefix = on ? "连不上服务器" : "离线";
+    chip.textContent = at
+      ? prefix + " · 显示 " + XD.format.dateTime(new Date(at).toISOString()) + " 的缓存（只读）"
+      : prefix + " · 这个目录没有本地缓存";
+  }
+
   function loadPath(path, opts) {
     var o = opts || {};
     var target = U.normalizePath(path, true);
@@ -244,7 +265,9 @@
       if (token !== activeViewToken) return false;
       var entries = (res && res.entries) || [];
       var sorted = XD.listview.sortEntries(entries, S.get().sort);
-      S.set({ entries: sorted, truncated: !!(res && res.truncated), loading: false, error: null }, "entries");
+      S.set({ entries: sorted, truncated: !!(res && res.truncated), loading: false, error: null, offlineCache: null }, "entries");
+      XD.cache.saveList(target, entries, !!(res && res.truncated));
+      paintOfflineChip();
       S.pushHistory(target, o.replace ? "replace" : "push");
       S.savePath(target);
       pushRecent({ path: target, name: U.basename(target) || "我的云盘", isDir: true });
@@ -258,6 +281,38 @@
       return true;
     }).catch(function (err) {
       if (token !== activeViewToken) return false;
+
+      // 离线 / 连不上服务器：不报「网络请求失败」，回退到本目录的本地缓存（只读）
+      var networkDown = !!err && (err.code === "EOFFLINE" || (err.code === "EIO" && !err.status));
+      if (networkDown) {
+        var hit = XD.cache.loadList(target);
+        if (hit) {
+          S.set({
+            entries: XD.listview.sortEntries(hit.entries, S.get().sort),
+            truncated: !!hit.truncated,
+            loading: false,
+            error: null,
+            offlineCache: hit.at
+          }, "entries");
+          S.pushHistory(target, o.replace ? "replace" : "push");
+          S.savePath(target);
+          setUrl(target, o.replace ? "replace" : "push");
+          paintOfflineChip();
+          render();
+          return false;
+        }
+        S.set({ entries: [], truncated: false, loading: false, error: err, offlineCache: 0 }, "entries");
+        paintOfflineChip();
+        render();
+        renderEmpty({
+          icon: "warn",
+          title: "离线，且这个目录没有本地缓存",
+          note: "联网后会自动刷新；曾浏览过的目录在离线时仍可查看。",
+          action: { label: "重试", onClick: refresh }
+        });
+        return false;
+      }
+
       S.set({ loading: false, error: err }, "loading");
       render();
       if (err && err.code === "ENOTFOUND") {
@@ -1637,11 +1692,15 @@
     };
 
     /* 网络状态 */
-    var offline = $("offlineChip");
     var paintOnline = function () {
       var on = global.navigator.onLine !== false;
-      if (offline) offline.hidden = on;
+      var was = S.get().online;
+      paintOfflineChip();
       S.set({ online: on }, "online");
+      if (on && was === false) {
+        // 刚恢复网络：静默回到当前目录（失败时 loadPath 自己会兜底）
+        refresh();
+      }
     };
     global.addEventListener("online", paintOnline);
     global.addEventListener("offline", paintOnline);
@@ -1693,6 +1752,26 @@
     }).catch(function (err) {
       if (err && err.code === "EAUTH") {
         showLogin("");
+        return;
+      }
+      // 离线/连不上服务器：不拦在登录页，用本地缓存进主视图（只读）
+      if (err && (err.code === "EOFFLINE" || err.code === "EIO")) {
+        S.set({
+          meta: {
+            user: "",
+            driver: "",
+            root: "/",
+            shell: XD.host.inShell(),
+            version: "",
+            buildId: ""
+          }
+        }, "meta");
+        S.set({ offlineCache: 0 }, "offlineCache");
+        showMain();
+        applyMode(S.get().mode);
+        paintOfflineChip();
+        var deep = readQuery("p");
+        loadPath(deep ? U.normalizePath(deep, true) : U.normalizePath(S.get().path || "/", true), { replace: true });
         return;
       }
       showLogin("连不上服务器：" + API.describe(err));

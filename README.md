@@ -25,6 +25,7 @@
 | 复制粘贴 | Ctrl+C/X → Ctrl+V；也支持把资源管理器里的文件 Ctrl+V 到页面直接上传 |
 | 批量下载 | 选中 N 项 → 一次请求拿到**流式 ZIP**（可取消、有进度）；XShell 里改走 `net.download` 直接落盘 |
 | 部分类型预览 | 图片（缩放/旋转）、视频/音频（Range 拖动）、PDF、文本/代码、Markdown |
+| 断网也能看目录 | 最近浏览过的目录列表落 localStorage，离线/连不上服务器时**只读**打开并显示缓存时间；恢复网络自动刷新（写操作提示需要联网） |
 | 三后端一个接口 | `Driver`：`local`（磁盘）/ `s3`（SeaweedFS、COS 同一实现，差别只在 endpoint/region/path_style） |
 | 安全 | 会话签名 Cookie、`/api/*` 全鉴权、CSRF 头、路径逃逸拦截、ZIP 条目名防穿越、凭据只在服务器上 |
 

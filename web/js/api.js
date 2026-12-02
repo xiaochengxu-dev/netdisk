@@ -20,8 +20,14 @@
     EINVAL: "请求参数不合法",
     ELIMIT: "超出大小或数量限制",
     ERATE: "操作太频繁，请稍后再试",
-    EIO: "存储服务出错，请稍后重试"
+    EIO: "存储服务出错，请稍后重试",
+    EOFFLINE: "现在离线，这个操作需要联网"
   };
+
+  /** 浏览器说的离线状态（`navigator.onLine` 只在明确 false 时可信）。 */
+  function isOffline() {
+    return !!(global.navigator && global.navigator.onLine === false);
+  }
 
   function ApiError(code, message, status) {
     this.name = "ApiError";
@@ -118,6 +124,10 @@
    */
   function request(method, endpoint, opts) {
     var o = opts || {};
+    // 离线时立刻失败：不排队、不超时等待，调用方（如 loadPath）据此走本地缓存
+    if (isOffline()) {
+      return Promise.reject(new ApiError("EOFFLINE", ERROR_TEXT.EOFFLINE, 0));
+    }
     var url = apiUrl(endpoint, o.query);
     var headers = {};
     var init = {
@@ -144,6 +154,7 @@
       .fetch(url, init)
       .catch(function (err) {
         if (err && (err.name === "AbortError" || err.code === 20)) throw err;
+        if (isOffline()) throw new ApiError("EOFFLINE", ERROR_TEXT.EOFFLINE, 0);
         throw new ApiError("EIO", "网络请求失败，请检查连接后重试", 0);
       })
       .then(function (res) {
@@ -326,6 +337,7 @@
     downloadUrl: downloadUrl,
     describe: describe,
     reportError: reportError,
+    isOffline: isOffline,
 
     request: request,
 

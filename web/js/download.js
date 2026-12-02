@@ -205,8 +205,30 @@
       ? U.basename(list[0])
       : (o.name || defaultName()) + ".zip";
 
-    if (XD.host.inShell()) return shellDownload(list, filename);
+    if (XD.host.inShell()) {
+      if (!XD.host.has("net.download")) {
+        XD.menus.toast("这个 XShell 版本没有「托管下载」，改用浏览器保存", { type: "warn" });
+        return browserDownload(list, filename, o);
+      }
+      return shellDownload(list, filename).catch(function (err) {
+        if (!err || err.code !== "EFALLBACK") throw err;
+        var cause = err.cause || err;
+        // 壳的页面下载会被拦截，浏览器路径只有 File System Access API 能落盘
+        if (typeof global.showSaveFilePicker !== "function") {
+          API.reportError(cause, "XShell 下载失败");
+          return false;
+        }
+        XD.menus.toast("XShell 没能下载（" + API.describe(cause) + "），改用浏览器保存", { type: "warn" });
+        return browserDownload(list, filename, o);
+      });
+    }
+    return browserDownload(list, filename, o);
+  }
 
+  /** 浏览器路径：ZIP（或单文件）流式下载，有 picker 就边下边写盘。 */
+  function browserDownload(list, filename, o) {
+    o = o || {};
+    var single = list.length === 1 && !U.isDirPath(list[0]);
     var controller = new global.AbortController();
     var card = ensureCard(o.title || (single ? "正在下载 " + U.basename(list[0]) : "正在打包 " + list.length + " 项"));
     active = { controller: controller, card: card };
@@ -328,8 +350,11 @@
       });
     }).catch(function (err) {
       removeCard(card);
-      API.reportError(err, "XShell 下载失败");
-      return false;
+      // 交给 downloadPaths 决定降级（壳拒绝 / 类型未批准 / 引擎缺失）
+      var e = new Error(API.describe(err));
+      e.code = "EFALLBACK";
+      e.cause = err;
+      throw e;
     });
   }
 
