@@ -58,9 +58,9 @@ curl -s 127.0.0.1:13002/api/healthz      # 看 driver 字段
 | 验收 | `XDRIVE_SMOKE_PASSWORD="$(cat ~/xdrive/INITIAL-PASSWORD.txt)" bash tools/smoke-s3.sh http://127.0.0.1:13002` → 20/20 |
 
 切回本地磁盘或换 COS：改 `~/.config/xdrive/config.json` 的 `driver`/`s3` 两段（旧配置已备份为 `config.json.bak-local-*`），
-`sudo systemctl restart xdrive`，再跑一次上面的冒烟。**COS 的 key 不要从 `D:\xiaozhai.dev\qcloud\cred\` 里自动读**，手工填。
+`sudo systemctl restart xdrive`，再跑一次上面的冒烟。**COS 的 key 不要从 `D:\xiaochengxu.dev\qcloud\cred\` 里自动读**，手工填。
 
-> `D:\xiaozhai.dev\qcloud\cred\*-cred.ps1` 是 Windows 凭据管理器的唯一入口；
+> `D:\xiaochengxu.dev\qcloud\cred\*-cred.ps1` 是 Windows 凭据管理器的唯一入口；
 > **本仓任何脚本都不读取它**，需要时由你手工取值填到上面两处。
 
 ## 自带 SeaweedFS（可选，127.0.0.1:18333）

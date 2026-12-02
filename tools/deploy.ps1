@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   云匣 XDrive 手工兜底发布（正常发布 = git push，走 webhook 流水线）。
 
@@ -17,7 +17,7 @@ param(
     [switch]$SkipStatic,
     [switch]$DryRun,
     [string]$Remote = "mf01-frp",
-    [string]$SiteHost = "netdisk.xiaozhai.dev",
+    [string]$SiteHost = "netdisk.xiaochengxu.dev",
     [int]$Port = 13002
 )
 

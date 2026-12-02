@@ -579,12 +579,12 @@
     var proto = "https" + ":" + "//";
     var html = XD.preview.renderMarkdown(
       "# 标题\n\n- 第一项\n- 第二项\n\n```\n<b>code</b>\n```\n\n" +
-      "[官网](" + proto + "xiaozhai.dev)\n\n[坏链接](javascript:alert(1))\n\n<img src=x onerror=alert(1)>"
+      "[官网](" + proto + "xiaochengxu.dev)\n\n[坏链接](javascript:alert(1))\n\n<img src=x onerror=alert(1)>"
     );
     assertOk(html.indexOf("<h1>标题</h1>") >= 0, "标题应渲染");
     assertOk(html.indexOf("<li>第一项</li>") >= 0, "列表应渲染");
     assertOk(html.indexOf("&lt;b&gt;code&lt;/b&gt;") >= 0, "代码块内容必须转义");
-    assertOk(html.indexOf('<a href="' + proto + 'xiaozhai.dev"') >= 0, "https 链接保留");
+    assertOk(html.indexOf('<a href="' + proto + 'xiaochengxu.dev"') >= 0, "https 链接保留");
     assertOk(html.indexOf("javascript:") < 0, "javascript: 链接必须被丢弃");
     assertOk(html.indexOf("<img") < 0, "原始 HTML 必须被转义");
   });

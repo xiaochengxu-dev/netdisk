@@ -36,7 +36,7 @@
 
 ### 1.1 故事 A1：用 URL 安装一个应用
 
-> 作为用户，我在壳面板点「安装应用」，粘贴 `https://netdisk.xiaozhai.dev/`，想先看清它要什么权限再决定装不装。
+> 作为用户，我在壳面板点「安装应用」，粘贴 `https://netdisk.xiaochengxu.dev/`，想先看清它要什么权限再决定装不装。
 
 **壳实际做的事**（`install.fetch` → `manifest::fetch_manifest` → 审批页 → `install.commit`）：
 

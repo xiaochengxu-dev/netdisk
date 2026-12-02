@@ -1,13 +1,13 @@
 # AGENTS.md · 云匣 XDrive
 
 > 打开本仓先读这一页。定位与决策见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，接口契约见 [docs/API.md](docs/API.md)。
-> 本仓是**公开仓库**，`git push` main = 发布到 <https://netdisk.xiaozhai.dev>（webhook 流水线）。任何提交都等于公开发布。
+> 本仓是**公开仓库**，`git push` main = 发布到 <https://netdisk.xiaochengxu.dev>（webhook 流水线）。任何提交都等于公开发布。
 
 ## 0. 红线
 
 1. **凭据不进仓库**：COS / SeaweedFS 的 SecretId/SecretKey、登录密码哈希、会话密钥，只在 mf01 的
    `~/.config/xdrive/config.json`（600）或 systemd EnvironmentFile 里。仓库只有 `deploy/xdrive/config.example.json` 占位。
-2. **不读 `D:\xiaozhai.dev\qcloud\cred\`**：那是 Windows 凭据管理器的唯一入口，agent 不读取、不复制、不打印。
+2. **不读 `D:\xiaochengxu.dev\qcloud\cred\`**：那是 Windows 凭据管理器的唯一入口，agent 不读取、不复制、不打印。
 3. **路径安全**：所有出入参路径必须 `path.Clean` + 校验仍在根内；ZIP 条目、`Content-Disposition` 都要防注入。
 4. **前端零外链**：不 CDN、不 google fonts、不 telemetry。XUI 与图标全部本地。
 5. **`/api/*` 全鉴权**（除 `login` / `healthz`）；写请求必须带 `X-XD-Request: 1`。

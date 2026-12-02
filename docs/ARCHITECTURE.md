@@ -2,7 +2,7 @@
 
 > 先读这一页。这里只有「为什么这么定」和「东西落在哪」，具体接口见 [API.md](./API.md)。
 
-线上地址：**https://netdisk.xiaozhai.dev**（静态站 + `/api/` 反代到 mf01 上的 Go 服务）。
+线上地址：**https://netdisk.xiaochengxu.dev**（静态站 + `/api/` 反代到 mf01 上的 Go 服务）。
 
 ---
 
@@ -14,7 +14,7 @@
 
 ```
 浏览器 / XShell(WebView2)
-   │  https://netdisk.xiaozhai.dev
+   │  https://netdisk.xiaochengxu.dev
    ▼
 香港 nginx(泛域证书) ──1080p──► frps 20072 ──tcp──► mf01 zhai-frpc ──► zhai-demo-router :8088（按 Host 分发）
                                                                      ├─ /            → ~/zhai-demo/nginx/html/netdisk/（静态）
@@ -24,7 +24,7 @@
 
 - **静态站**由 webhook 流水线 `rsync` 到 `~/zhai-demo/nginx/html/netdisk/`，push 即发布，和 music-player 同规格。
 - **服务端**是 mf01 上的 `xdrive.service`（Go 单二进制，用户 `boyce`，只绑 `127.0.0.1:13002`，不对外开端口）。
-- **新子域不改 DNS / 不改香港 / 不改 frp**：`*.xiaozhai.dev` 泛域已经指向香港，只改 mf01 的 router 配置（本仓 `deploy/xiaozhai/90-netdisk.conf`）。
+- **新子域不改 DNS / 不改香港 / 不改 frp**：`*.xiaochengxu.dev` 泛域已经指向香港，只改 mf01 的 router 配置（本仓 `deploy/xiaozhai/90-netdisk.conf`）。
 
 ## 1. 为什么不是「插件」
 
@@ -71,7 +71,7 @@ type Driver interface {
 - SeaweedFS 与 COS 共用同一个 `s3` 驱动：差别只在 `endpoint / region / path_style / bucket`，**不是两套代码**。
 - 凭据**永远不进仓库、不进前端、不进日志**：本仓只写 `deploy/xdrive/config.example.json` 占位；
   真值由你在 mf01 上手填（或 systemd `EnvironmentFile=~/.config/xdrive/env`，600）。
-  `D:\xiaozhai.dev\qcloud\cred\*` 里的凭据包装器**本仓一律不读取、不复制**（那是 Windows 凭据管理器的唯一入口）。
+  `D:\xiaochengxu.dev\qcloud\cred\*` 里的凭据包装器**本仓一律不读取、不复制**（那是 Windows 凭据管理器的唯一入口）。
 - 回收站软删：S3 无重命名，`Trash` 退化为「拷到 `.trash/<ts>/…` + 删源」，同驱动内完成，不经过 mf01 中转。
 - 大文件：客户端 8 MiB 分片顺序上传，服务端 `.uploads/<id>.part` 落临时文件、`finish` 时原子 rename/put，
   断线可 `GET /api/upload/status` 续传。
@@ -106,7 +106,7 @@ type Driver interface {
 |---|---|
 | `music-player` 文档里出现 `http://localhost:8080/music` | 那是**遗留方案**：外挂 `music-dl.exe web` 引擎的 mf01 时代文档。现在播放器走页面内 `<audio>` + XShell `media.open`（`music://` 协议），**不再需要 8080**。 |
 | 「本地运行要开端口」 | 本地开发用 `tools/serve.ps1`（静态站 8787）和 `xdrive`（API 13002）——只用于开发机，**线上不经过这两个口**。 |
-| XShell 里加载远程 PWA 要不要本地端口 | **不要**。XShell 的模型是「只认 URL 加载远程 PWA」，WebView2 直连 `https://netdisk.xiaozhai.dev`，服务端在 mf01。 |
+| XShell 里加载远程 PWA 要不要本地端口 | **不要**。XShell 的模型是「只认 URL 加载远程 PWA」，WebView2 直连 `https://netdisk.xiaochengxu.dev`，服务端在 mf01。 |
 
 结论：**netdisk 线上形态零本地端口**，`localhost:8080` 这类冲突不会出现在它身上。
 
@@ -141,7 +141,7 @@ XShell 现有能力里，本机字节流走的是**自定义协议**，不是 HT
 
 | 编号 | 断言 | 怎么验 |
 |---|---|---|
-| A1 | `https://netdisk.xiaozhai.dev` 200，静态资源 no-cache，`/api/healthz` 200 | 线上 curl + 浏览器 |
+| A1 | `https://netdisk.xiaochengxu.dev` 200，静态资源 no-cache，`/api/healthz` 200 | 线上 curl + 浏览器 |
 | A2 | 登录后能列出目录，双击进文件夹、面包屑可回退 | 浏览器实测 |
 | A3 | 从 Windows 资源管理器拖入「文件 + 文件夹（含子目录）」→ 目录结构完整落盘 | 浏览器实测 + 服务端 `find` |
 | A4 | 拖拽选中项到文件夹行/面包屑 → 移动成功；Ctrl+C/Ctrl+V → 复制到当前目录 | 浏览器实测 |

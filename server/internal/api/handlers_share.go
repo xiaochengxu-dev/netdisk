@@ -279,7 +279,7 @@ func (s *Server) shareToJSON(r *http.Request, sh *share.Share) shareJSON {
 }
 
 // shareURL 用请求头拼绝对地址：优先 X-Forwarded-Proto/Host（nginx 透传），
-// 其次本请求的 scheme/Host；两者都没有时回退 https://netdisk.xiaozhai.dev。
+// 其次本请求的 scheme/Host；两者都没有时回退 https://netdisk.xiaochengxu.dev。
 func (s *Server) shareURL(r *http.Request, token string) string {
 	scheme := firstHeaderValue(r.Header.Get("X-Forwarded-Proto"))
 	if scheme != "http" && scheme != "https" {
@@ -290,7 +290,7 @@ func (s *Server) shareURL(r *http.Request, token string) string {
 		host = strings.TrimSpace(r.Host)
 	}
 	if host == "" {
-		return "https://netdisk.xiaozhai.dev/s/" + token
+		return "https://netdisk.xiaochengxu.dev/s/" + token
 	}
 	if scheme == "" {
 		if r.TLS != nil {

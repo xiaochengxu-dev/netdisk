@@ -132,7 +132,7 @@ func TestShareOwnerCRUD(t *testing.T) {
 
 	// 相对 URL 由反代头决定
 	resp, body := a.rawHdr(http.MethodPost, "/api/share", mustJSON(map[string]any{"path": "/docs/report.txt"}),
-		map[string]string{"X-Forwarded-Proto": "https", "X-Forwarded-Host": "netdisk.xiaozhai.dev"})
+		map[string]string{"X-Forwarded-Proto": "https", "X-Forwarded-Host": "netdisk.xiaochengxu.dev"})
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("带 X-Forwarded 创建 status=%d body=%s", resp.StatusCode, body)
 	}
@@ -142,7 +142,7 @@ func TestShareOwnerCRUD(t *testing.T) {
 	if err := json.Unmarshal(body, &created); err != nil {
 		t.Fatalf("响应不是 JSON: %s", body)
 	}
-	if got, _ := created.Share["url"].(string); !strings.HasPrefix(got, "https://netdisk.xiaozhai.dev/s/") {
+	if got, _ := created.Share["url"].(string); !strings.HasPrefix(got, "https://netdisk.xiaochengxu.dev/s/") {
 		t.Fatalf("url 未使用反代头: %q", got)
 	}
 

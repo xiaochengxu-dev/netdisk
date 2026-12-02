@@ -4,7 +4,7 @@
 
 ## 0. 通用
 
-- Base：同源 `/api`。线上 `https://netdisk.xiaozhai.dev/api`；本地开发 `http://127.0.0.1:8791/api`
+- Base：同源 `/api`。线上 `https://netdisk.xiaochengxu.dev/api`；本地开发 `http://127.0.0.1:8791/api`
   （前端 `js/config.js` 里 `API_BASE` 可被 `?api=` 覆盖，默认同源）。
 - 所有请求/响应 `Content-Type: application/json; charset=utf-8`，**上传/下载/ZIP 除外**。
 - 路径：**一律以 `/` 开头、以 `/` 结尾表示目录**（文件不带尾斜杠）。
@@ -179,7 +179,7 @@ POST /api/share
 { "path": "/docs/季度报告.pdf", "expiresInHours": 168, "password": "" }
 → 201 { "share": {
         "token": "s3q8…（24 字节随机，URL 安全字符）",
-        "url": "https://netdisk.xiaozhai.dev/s/s3q8…",
+        "url": "https://netdisk.xiaochengxu.dev/s/s3q8…",
         "path": "/docs/季度报告.pdf",
         "name": "季度报告.pdf",
         "isDir": false,

@@ -3,7 +3,7 @@
 > 个人网盘：**类 Windows 资源管理器的网页端** + 可接 **本地磁盘 / SeaweedFS / 腾讯云 COS** 的服务端。
 > 零构建纯静态前端 + 纯 stdlib Go 后端；能装进 [XShell](../XShell) 托盘当远程 PWA 用。
 
-线上：**<https://netdisk.xiaozhai.dev>**（需要登录；密码在 mf01 的 `~/xdrive/INITIAL-PASSWORD.txt`，改完请删掉）
+线上：**<https://netdisk.xiaochengxu.dev>**（需要登录；密码在 mf01 的 `~/xdrive/INITIAL-PASSWORD.txt`，改完请删掉）
 生产存储：**mf01 上的专用 SeaweedFS**（`xdrive-seaweedfs` 容器，S3 网关只绑 `127.0.0.1:18333`，数据在 `~/xdrive/seaweedfs-data`）。
 
 ![线上：详情列表](.screenshots/43-live-list-final.png)
@@ -37,7 +37,7 @@
 
 ```
 浏览器 / XShell(WebView2)
-   │ https://netdisk.xiaozhai.dev      （香港 nginx → frps → mf01 zhai-demo-router）
+   │ https://netdisk.xiaochengxu.dev      （香港 nginx → frps → mf01 zhai-demo-router）
    ├─ /       静态站（纯 HTML/CSS/JS，零构建，发布到 ~/zhai-demo/nginx/html/netdisk/）
    └─ /api/   → 127.0.0.1:13002（xdrive.service，Go 单二进制）
                      └─ Driver: local | s3(SeaweedFS) | s3(COS)
@@ -103,7 +103,7 @@ tools/           本地服务、门禁、mock API、部署兜底
 
 ## 在 XShell 里装
 
-浏览器打开线上地址 → 地址栏「安装」；或在 XShell 托盘面板「安装应用」填 `https://netdisk.xiaozhai.dev/`，
+浏览器打开线上地址 → 地址栏「安装」；或在 XShell 托盘面板「安装应用」填 `https://netdisk.xiaochengxu.dev/`，
 批准 `net.download` / `fs.dir.request` 两项权限。壳内批量下载会走 `net.download` 落盘。
 
 - **卸载 ≠ 删文件**：壳卸载只清本机（权限、保存目录授权、Cookie/localStorage、WebView2 分区），

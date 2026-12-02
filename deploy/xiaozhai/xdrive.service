@@ -1,6 +1,6 @@
 [Unit]
-Description=云匣 XDrive API (netdisk.xiaozhai.dev)
-Documentation=https://netdisk.xiaozhai.dev
+Description=云匣 XDrive API (netdisk.xiaochengxu.dev)
+Documentation=https://netdisk.xiaochengxu.dev
 After=network-online.target docker.service
 Wants=network-online.target
 # 只绑回环：公网入口只能经 mf01 的 zhai-demo-router（nginx）转进来
