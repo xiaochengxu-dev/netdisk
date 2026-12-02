@@ -76,6 +76,59 @@ docker run -d --name xdrive-seaweedfs --restart unless-stopped \
 # s3.json 里写 accessKey/secretKey（自己生成，写进 config.json，别提交）
 ```
 
+## 备份与恢复（重要：数据只在这块盘上）
+
+`backup-mf01.sh` 用 `rsync --link-dest` 做**硬链接增量快照**：每天一个目录，没变的文件是硬链接（不占空间），
+变了的才复制；保留 7 份日备 + 4 份周备。备份内容：
+
+| 路径 | 为什么 |
+|---|---|
+| `~/xdrive/seaweedfs-data/` | S3 里的全部文件（含 `_trash/`） |
+| `~/xdrive/state/` | 分享记录 `shares.json` |
+| `~/.config/xdrive/config.json` | 服务配置（密码哈希/会话密钥，600） |
+
+```bash
+# 手动跑一次 / 只看会做什么
+bash ~/xdrive/backup-mf01.sh
+bash ~/xdrive/backup-mf01.sh --dry-run
+
+# 定时器（安装脚本会自动 enable）：UTC 19:30 = 北京 03:30，停机错过会补跑
+systemctl list-timers xdrive-backup.timer --no-pager
+sudo journalctl -u xdrive-backup -n 30 --no-pager
+
+# 恢复到临时目录核对
+bash ~/xdrive/backup-mf01.sh --restore daily/2026-12-02
+```
+
+**真正恢复时**（会覆盖线上数据，务必先停容器）：
+
+```bash
+sudo systemctl stop xdrive
+docker stop xdrive-seaweedfs
+mv ~/xdrive/seaweedfs-data ~/xdrive/seaweedfs-data.bad-$(date +%s)
+rsync -a ~/xdrive/backups/daily/<日期>/data/ ~/xdrive/seaweedfs-data/
+docker start xdrive-seaweedfs
+sudo systemctl start xdrive
+curl -s 127.0.0.1:13002/api/healthz
+```
+
+> 备份与源在同一块盘：能防误删/误覆盖/坏版本，**防不了整盘故障**。
+> 要防整盘故障，请把 `~/xdrive/backups` 再同步到异地（另一台机器 / COS / 外接盘）。
+
+> **为什么 `du` 显示源 15G、备份只有 5M？** SeaweedFS 的 `.dat` volume 用 `fallocate` 预分配，
+> 文件「分配块」远大于「已写字节」；rsync 默认只复制**已写字节**（稀疏洞不写盘）。所以备份是完整的，
+> 只是不保留预分配。恢复后容器启动会重新预分配，不影响数据。
+> 核对完整性用「文件数 + 抽样 sha256」，别用 `du` 比大小。
+
+## 线上巡检
+
+```bash
+bash ~/xdrive/check-mf01.sh          # 只读检查，退出码 0=全过
+```
+
+检查：服务 active / 本机 healthz / 公网首页+manifest+/api/+/s/ 反代 / config 与 shares.json 权限 /
+磁盘使用率 / 最近快照是否过期 / webhook 队列积压。
+
 ## 回滚
 
 ```bash

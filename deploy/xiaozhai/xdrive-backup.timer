@@ -1,0 +1,13 @@
+[Unit]
+Description=云匣 XDrive 每日快照定时器（UTC 19:30 = 北京时间 03:30）
+Documentation=https://netdisk.xiaozhai.dev
+
+[Timer]
+# 凌晨跑，避开上传高峰；Persistent 让停机错过的当天补跑一次
+OnCalendar=*-*-* 19:30:00
+RandomizedDelaySec=600
+Persistent=true
+Unit=xdrive-backup.service
+
+[Install]
+WantedBy=timers.target

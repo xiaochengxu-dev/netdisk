@@ -87,8 +87,9 @@ ENV
 fi
 
 say "3/5 systemd 单元"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ -w /etc/systemd/system ] || sudo -n true 2>/dev/null; then
-  SRC_UNIT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/xdrive.service"
+  SRC_UNIT="$HERE/xdrive.service"
   if [ -f "$SRC_UNIT" ]; then
     sudo install -m 644 "$SRC_UNIT" "$UNIT_DST"
     sudo systemctl daemon-reload
@@ -96,6 +97,21 @@ if [ -w /etc/systemd/system ] || sudo -n true 2>/dev/null; then
     say "已安装 $UNIT_DST（enable，未启动；首次发布后由流水线 start）"
   else
     say "WARN: 找不到 $SRC_UNIT，跳过单元安装"
+  fi
+
+  # 备份脚本 + 每日快照定时器（可选但强烈建议：数据只在这块盘上）
+  for f in backup-mf01.sh check-mf01.sh; do
+    if [ -f "$HERE/$f" ]; then
+      install -m 755 "$HERE/$f" "$ROOT/$f"
+    fi
+  done
+  if [ -f "$HERE/xdrive-backup.service" ] && [ -f "$HERE/xdrive-backup.timer" ]; then
+    sudo install -m 644 "$HERE/xdrive-backup.service" /etc/systemd/system/xdrive-backup.service
+    sudo install -m 644 "$HERE/xdrive-backup.timer" /etc/systemd/system/xdrive-backup.timer
+    sudo systemctl daemon-reload
+    sudo systemctl enable --now xdrive-backup.timer >/dev/null 2>&1 \
+      && say "已启用每日快照定时器（UTC 19:30 / 北京 03:30，保留 7 日 + 4 周）" \
+      || say "WARN: 快照定时器启用失败"
   fi
 else
   say "WARN: 没有 sudo，跳过 systemd 单元"

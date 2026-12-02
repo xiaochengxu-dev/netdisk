@@ -1,0 +1,17 @@
+[Unit]
+Description=云匣 XDrive 每日快照（SeaweedFS 数据 + 分享记录 + 配置）
+Documentation=https://netdisk.xiaozhai.dev
+After=network-online.target
+
+[Service]
+Type=oneshot
+# 必须以 root 跑：SeaweedFS 容器写的 volume 文件属主是 root，普通用户读不到。
+# 脚本会在结束后把快照 chown 回数据目录的属主（boyce），方便你不带 sudo 核对/恢复。
+User=root
+Group=root
+# 备份脚本只读源、写 ~/xdrive/backups；不需要任何网络
+ExecStart=/bin/bash /home/boyce/xdrive/backup-mf01.sh
+Nice=10
+IOSchedulingClass=idle
+# 防止异常卡死占着 unit
+TimeoutStartSec=3600
