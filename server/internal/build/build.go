@@ -12,7 +12,7 @@ package build
 
 var (
 	// Version 语义版本号。
-	Version = "0.1.0"
+	Version = "0.2.0"
 	// BuildID 构建号，发布流水线注入；本地默认 dev。
 	BuildID = "dev"
 	// Commit 提交短哈希，发布流水线注入。
