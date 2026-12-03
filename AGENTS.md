@@ -61,8 +61,12 @@ docs/              架构、API、插件形态、XShell 本地应用协议
 1. `node tools/check-web.js` 前端门禁；
 2. 交叉编译 Windows 插件（`GOOS=windows`，Go 在 mf01 的 `~/.local/go/bin`）→ `web/plugin/xdrive-server.exe`，
    把 sha256 写回 `web/manifest.webmanifest` 的 `x_shell.svc` 声明；
-3. `inject_build_id` + 预压缩 → 香港 `/srv/sites/xiaochengxu/netdisk/current`；
+3. **合并同源 CSS**（部署期，源文件不动）→ `inject_build_id`（同时给 manifest 图标加 `?v=`）→ 预压缩
+   → 香港 `/srv/sites/xiaochengxu/netdisk/current`；
 4. 公网自校验 `/`、`/manifest.webmanifest`、`build.json`、插件文件 200。
+
+> 看到线上只有一个 `<link rel=stylesheet>` 不是样式丢了：8 个 CSS 会被合成
+> `bundle/css-assets-*.css`。改 `web/css/*` 照旧，合并发生在发布时（`bundle_same_origin_css`）。
 
 站点是**纯静态**的：线上没有 `/api`，后端只由 XShell 按 manifest 声明下载并托管（bridge 0.5）。
 
