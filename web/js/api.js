@@ -202,8 +202,9 @@
     if (!rel) return "";
     if (/^https?:/i.test(rel)) return rel;
     try {
-      var base = base().replace(/\/+$/, "");
-      var origin = new URL(base, global.location.href).origin;
+      // 注意别用 `base` 做局部变量名：会遮蔽同名函数，`base()` 变成 undefined。
+      var apiBase = base().replace(/\/+$/, "");
+      var origin = new URL(apiBase, global.location.href).origin;
       return new URL(rel, origin).href;
     } catch (err) {
       return rel;

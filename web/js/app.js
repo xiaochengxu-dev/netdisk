@@ -1835,15 +1835,28 @@
     });
   }
 
-  /** 探 `/api/healthz`：未设密码 → setup；否则登录表单。 */
+  /** 已存 token 就直接进；否则探 `/api/healthz`：未设密码 → setup，否则登录表单。 */
   function startSession() {
-    return API.healthz().then(function (hz) {
-      if (hz && hz.setupRequired) {
-        showLogin("首次使用：设置一个访问密码（至少 8 位，只保存在本机）。", "setup");
-      } else {
-        showLogin("");
-      }
-      return hz;
+    var hasToken = !!(XD.config.getToken && XD.config.getToken());
+    var reuse = hasToken
+      ? API.me().then(function () { return true; }).catch(function (err) {
+          if (err && err.code === "EAUTH") {
+            XD.config.setToken("");
+            return false;
+          }
+          throw err;
+        })
+      : Promise.resolve(false);
+    return reuse.then(function (ok) {
+      if (ok) return bootstrap();
+      return API.healthz().then(function (hz) {
+        if (hz && hz.setupRequired) {
+          showLogin("首次使用：设置一个访问密码（至少 8 位，只保存在本机）。", "setup");
+        } else {
+          showLogin("");
+        }
+        return hz;
+      });
     }).catch(function (err) {
       showLogin(
         "连不上本机服务：" + API.describe(err) + "。请确认 XShell 里的本机服务已启动。",
