@@ -1,7 +1,7 @@
 {
   "source": "github.com/xiaochengxu-dev/ui",
-  "commit": "e51fa7b95770d2599c5e4e41393935da0460a54c",
-  "copiedAt": "2026-12-02T15:00:00+08:00",
+  "commit": "5ebd2dbe0b1f5aa5026ed33525d4dc522fe665c7",
+  "copiedAt": "2026-12-03T23:20:00+08:00",
   "files": [
     "css/xui.css",
     "css/tokens.css",
@@ -18,5 +18,5 @@
     "locales/zh-CN.json",
     "locales/en-US.json"
   ],
-  "note": "设计系统按原样复制（未改动任何文件）。不复制 js/build.js（它依赖发布端的 .build-info，本仓用 js/pwa.js 自己做版本轮询）。升级方式：重新从上游按 commit 复制同一组文件并更新本文件的 commit 字段。"
+  "note": "设计系统按原样复制（未改动任何文件）。不复制 js/build.js（它依赖发布端的 .build-info，本仓用 js/pwa.js 自己做版本轮询）。升级方式：重新从上游按 commit 复制同一组文件并更新本文件的 commit 字段。 2026-12-03：组织改名收尾，e51fa7b→5ebd2db 只差 3 行品牌注释；css/xui.css 的 usage 路径按上游新写法（path/to/ui/）另改了一行。"
 }

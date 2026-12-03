@@ -8,7 +8,7 @@
 1. **凭据不进仓库**：COS / SeaweedFS 的 SecretId/SecretKey、密码哈希、会话密钥，只在该插件的本机
    state 目录（`{appdata}` / `<state>/auth.json`，0600）或用户自己的 `config.json` 里。
    仓库只有 `deploy/xdrive/config.example.json` 占位。
-2. **不读 `D:\xiaochengxu.dev\qcloud\cred\`**：那是 Windows 凭据管理器的唯一入口，agent 不读取、不复制、不打印。
+2. **不读 `D:\xiaozhai.dev\qcloud\cred\`**：那是 Windows 凭据管理器的唯一入口，agent 不读取、不复制、不打印。
 3. **路径安全**：所有出入参路径必须 `path.Clean` + 校验仍在根内；ZIP 条目、`Content-Disposition` 都要防注入。
 4. **前端零外链**：不 CDN、不 google fonts、不 telemetry。XUI 与图标全部本地。
 5. **`/api/*` 全鉴权**（除 `login` / `setup` / `healthz`）；写请求必须带 `X-XD-Request: 1`。

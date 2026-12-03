@@ -68,7 +68,7 @@ type Driver interface {
 - SeaweedFS 与 COS 共用同一个 `s3` 驱动：差别只在 `endpoint / region / path_style / bucket`。
 - 凭据**永远不进仓库、不进前端、不进日志**：本仓只有 `deploy/xdrive/config.example.json` 占位；
   真值由用户在插件本机填写（或 `XDRIVE_*` 环境变量）。
-  `D:\xiaochengxu.dev\qcloud\cred\*` 里的凭据包装器**本仓一律不读取、不复制**。
+  `D:\xiaozhai.dev\qcloud\cred\*` 里的凭据包装器**本仓一律不读取、不复制**。
 - 回收站软删：S3 无重命名，`Trash` 退化为「拷到 `.trash/<ts>/…` + 删源」，同驱动内完成。
 - 大文件：8 MiB 分片顺序上传，落 `.uploads/<id>.part`，`finish` 时原子 rename/put；
   断线可 `GET /api/upload/status` 续传。
