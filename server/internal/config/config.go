@@ -7,6 +7,7 @@
 package config
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -117,6 +118,58 @@ func Default() Config {
 // Load 读取 path 指向的 JSON（path 为空时只用默认值 + 环境变量），
 // 应用 XDRIVE_* 覆盖并校验。
 func Load(path string) (*Config, error) {
+	cfg, err := loadRaw(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+// LoadOrBootstrap 是插件形态的入口：没有 config.json 也能启动。
+//
+//   - 缺 session_secret → 生成到 `<state>/session_secret`（0600），下次复用；
+//   - 缺 password_sha256 → 先看 `<state>/auth.json`（setup 时写的）；还没有就空着，
+//     服务进入 setup 模式（`/api/healthz` 报 `setupRequired: true`）。
+func LoadOrBootstrap(path, dataDir, stateDir string) (*Config, error) {
+	cfg, err := loadRaw(path)
+	if err != nil {
+		return nil, err
+	}
+	if d := strings.TrimSpace(dataDir); d != "" {
+		cfg.Local.Root = d
+	}
+	if s := strings.TrimSpace(stateDir); s != "" {
+		cfg.State.Dir = s
+	}
+	// Local.Root / State.Dir 变了，重新推导一次默认值。
+	if err := cfg.normalize(); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(cfg.State.Dir, 0o700); err != nil {
+		return nil, fmt.Errorf("config: 创建 state 目录失败: %v", err)
+	}
+	if strings.TrimSpace(cfg.Auth.SessionSecret) == "" {
+		secret, err := loadOrCreateSecret(cfg.State.Dir)
+		if err != nil {
+			return nil, err
+		}
+		cfg.Auth.SessionSecret = secret
+	}
+	if strings.TrimSpace(cfg.Auth.PasswordSHA256) == "" {
+		if hash, ok := loadPasswordHash(cfg.State.Dir); ok {
+			cfg.Auth.PasswordSHA256 = hash
+		}
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
+func loadRaw(path string) (*Config, error) {
 	cfg := Default()
 	if path != "" {
 		data, err := os.ReadFile(path)
@@ -131,10 +184,59 @@ func Load(path string) (*Config, error) {
 	if err := cfg.normalize(); err != nil {
 		return nil, err
 	}
-	if err := cfg.Validate(); err != nil {
-		return nil, err
-	}
 	return &cfg, nil
+}
+
+const (
+	sessionSecretFile = "session_secret"
+	passwordStateFile = "auth.json"
+)
+
+func loadOrCreateSecret(stateDir string) (string, error) {
+	p := filepath.Join(stateDir, sessionSecretFile)
+	if b, err := os.ReadFile(p); err == nil {
+		if s := strings.TrimSpace(string(b)); len(s) >= 16 {
+			return s, nil
+		}
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("config: 生成会话密钥失败: %v", err)
+	}
+	secret := hex.EncodeToString(buf)
+	if err := os.WriteFile(p, []byte(secret+"\n"), 0o600); err != nil {
+		return "", fmt.Errorf("config: 写会话密钥失败: %v", err)
+	}
+	return secret, nil
+}
+
+func loadPasswordHash(stateDir string) (string, bool) {
+	b, err := os.ReadFile(filepath.Join(stateDir, passwordStateFile))
+	if err != nil {
+		return "", false
+	}
+	var v struct {
+		PasswordSHA256 string `json:"password_sha256"`
+	}
+	if json.Unmarshal(b, &v) != nil {
+		return "", false
+	}
+	h := strings.TrimSpace(v.PasswordSHA256)
+	if len(h) != 64 {
+		return "", false
+	}
+	return h, true
+}
+
+// PersistPasswordHash 把（setup 时设置的）密码哈希写到 `<state>/auth.json`（0600，原子替换）。
+func PersistPasswordHash(stateDir, hash string) error {
+	data, _ := json.MarshalIndent(map[string]string{"password_sha256": hash}, "", "  ")
+	p := filepath.Join(stateDir, passwordStateFile)
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
+		return fmt.Errorf("config: 写密码状态失败: %v", err)
+	}
+	return os.Rename(tmp, p)
 }
 
 func applyEnv(cfg *Config) {
@@ -231,19 +333,16 @@ func (c *Config) Validate() error {
 	if _, _, err := net.SplitHostPort(c.Addr); err != nil {
 		return fmt.Errorf("config: addr 非法: %q", c.Addr)
 	}
-	if c.Auth.PasswordSHA256 == "" {
-		return errors.New("config: auth.password_sha256 为空。先用 printf '%s' \"$PASS\" | sha256sum 生成 64 位 hex 再填入")
+	if h := strings.TrimSpace(c.Auth.PasswordSHA256); h != "" {
+		if len(h) != 64 {
+			return errors.New("config: auth.password_sha256 必须是 64 位 hex（sha256）")
+		}
+		if _, err := hex.DecodeString(h); err != nil {
+			return errors.New("config: auth.password_sha256 不是合法 hex")
+		}
 	}
-	if len(c.Auth.PasswordSHA256) != 64 {
-		return errors.New("config: auth.password_sha256 必须是 64 位 hex（sha256）")
-	}
-	if _, err := hex.DecodeString(c.Auth.PasswordSHA256); err != nil {
-		return errors.New("config: auth.password_sha256 不是合法 hex")
-	}
-	if strings.TrimSpace(c.Auth.SessionSecret) == "" {
-		return errors.New("config: auth.session_secret 为空。用 openssl rand -hex 32 生成 32 字节随机串（600 权限保存）")
-	}
-	if len(c.Auth.SessionSecret) < 16 {
+	// 空 = setup 模式：由 `POST /api/setup` 首次设置。
+	if s := strings.TrimSpace(c.Auth.SessionSecret); s != "" && len(s) < 16 {
 		return errors.New("config: auth.session_secret 至少 16 字节随机串")
 	}
 	if c.Auth.SessionTTLHours < 1 || c.Auth.SessionTTLHours > 8760 {

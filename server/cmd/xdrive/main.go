@@ -39,9 +39,12 @@ func main() {
 
 func run() error {
 	fs := flag.NewFlagSet("xdrive", flag.ExitOnError)
-	configPath := fs.String("config", "", "配置文件路径（JSON）")
+	configPath := fs.String("config", "", "配置文件路径（JSON；可省略，插件形态会自举）")
 	addrFlag := fs.String("addr", "", "监听地址，覆盖 config 与环境变量，例如 127.0.0.1:8791")
-	webFlag := fs.String("web", "", "同时把前端静态站发在 /（插件形态；默认取 XDRIVE_WEB，如 ../web）")
+	dataFlag := fs.String("data", "", "数据目录（local 驱动根；插件形态传 {appdata}/xdrive）")
+	stateFlag := fs.String("state", "", "状态目录（会话密钥/密码状态/分享记录；缺省取 data 的父目录下 state/）")
+	appOrigin := fs.String("app-origin", "", "允许跨源访问的应用源（例如 https://netdisk.xiaochengxu.dev）")
+	webFlag := fs.String("web", "", "同时把前端静态站发在 /（开发/旧形态用；插件形态不需要）")
 	seed := fs.Bool("seed", false, "写入演示数据（幂等，已存在则跳过）")
 	showVersion := fs.Bool("version", false, "打印版本信息后退出")
 	_ = fs.Parse(os.Args[1:])
@@ -52,12 +55,21 @@ func run() error {
 	}
 
 	logger := log.New(os.Stdout, "", 0)
-	cfg, err := config.Load(*configPath)
+	cfg, err := config.LoadOrBootstrap(*configPath, *dataFlag, *stateFlag)
 	if err != nil {
 		return err
 	}
 	if *addrFlag != "" {
 		cfg.Addr = strings.TrimSpace(*addrFlag)
+	}
+	// 插件形态：页面在 https://netdisk.xiaochengxu.dev，插件在 svc.localhost —— 必须显式放行这个源。
+	if v := strings.TrimSpace(*appOrigin); v != "" {
+		v = strings.TrimRight(v, "/")
+		valid := strings.HasPrefix(v, "https://") || strings.HasPrefix(v, "http://127.0.0.1") || strings.HasPrefix(v, "http://localhost")
+		if !valid {
+			return fmt.Errorf("-app-origin 只接受 https:// 或本机 http（收到 %q）", v)
+		}
+		cfg.HTTP.CORSOrigins = appendUnique(cfg.HTTP.CORSOrigins, v)
 	}
 	// 插件形态：同一个二进制顺带发前端（同源就没有 CORS / 混合内容问题）。
 	webDir := strings.TrimSpace(*webFlag)
@@ -115,6 +127,9 @@ func run() error {
 		Version: build.Version,
 		BuildID: build.BuildID,
 		WebDir:  webDir,
+		PersistPassword: func(hash string) error {
+			return config.PersistPasswordHash(cfg.State.Dir, hash)
+		},
 	})
 	if err != nil {
 		return err
@@ -128,8 +143,12 @@ func run() error {
 	}
 
 	// 第一行启动日志：版本 + buildId + commit + 监听地址 + 驱动（不打印任何凭据）。
-	logger.Printf("xdrive %s build=%s commit=%s addr=%s driver=%s root=%s",
-		build.Version, build.BuildID, build.Commit, cfg.Addr, drv.Name(), drv.Root())
+	setupState := "ready"
+	if !authMgr.HasPassword() {
+		setupState = "required"
+	}
+	logger.Printf("xdrive %s build=%s commit=%s addr=%s driver=%s root=%s state=%s setup=%s",
+		build.Version, build.BuildID, build.Commit, cfg.Addr, drv.Name(), drv.Root(), cfg.State.Dir, setupState)
 
 	// 启动时清理 30 天前的已撤销/已过期分享记录；之后每 24h 一次（见 startCleanupLoop）。
 	srv.PruneShares()
@@ -208,6 +227,16 @@ func startCleanupLoop(ctx context.Context, srv *api.Server, logger *log.Logger) 
 		}
 	}()
 	return cancel
+}
+
+// appendUnique 追加去重（CORS 白名单）。
+func appendUnique(list []string, v string) []string {
+	for _, s := range list {
+		if strings.EqualFold(strings.TrimSpace(s), v) {
+			return list
+		}
+	}
+	return append(list, v)
 }
 
 // seedData 造一份可验收的演示数据：中文名、嵌套目录、图片/视频/大文件/文本。

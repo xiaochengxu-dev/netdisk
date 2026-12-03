@@ -63,13 +63,14 @@ func (s *Server) withCORS(next http.Handler) http.Handler {
 		if origin != "" && s.corsAllows(origin) {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Access-Control-Expose-Headers", "Content-Range, Content-Disposition, Content-Length, ETag, Accept-Ranges, Last-Modified")
 			w.Header().Add("Vary", "Origin")
 		}
-		// 预检：/api/* 的写请求带 X-XD-Request，上传还带 X-XD-Chunk，必须显式允许。
+		// 预检：/api/* 的写请求带 X-XD-Request，上传还带 X-XD-Chunk，跨站要带 Authorization。
 		if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
 			if origin != "" && s.corsAllows(origin) {
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-XD-Request, X-XD-Chunk")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-XD-Request, X-XD-Chunk, Authorization, Range, If-Range")
 				w.Header().Set("Access-Control-Max-Age", "600")
 			}
 			w.WriteHeader(http.StatusNoContent)

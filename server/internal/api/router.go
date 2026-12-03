@@ -35,6 +35,8 @@ type Options struct {
 	BuildID string
 	// WebDir 非空时，同一个进程顺带把前端静态站发在 `/`（插件形态：同源就没有 CORS/混合内容问题）。
 	WebDir string
+	// PersistPassword 在 setup 成功后把密码哈希落盘（插件形态写 `<state>/auth.json`）。
+	PersistPassword func(hash string) error
 	// Now 可注入时钟（测试用）。
 	Now func() time.Time
 }
@@ -56,8 +58,12 @@ type Server struct {
 	// 公开分享端点：60 次/分钟/IP；解锁失败 5 次/5 分钟/IP。
 	publicLimiter *auth.Limiter
 	unlockLimiter *auth.Limiter
+	// setup 限速：5 次/5 分钟/IP（与登录同档）。
+	setupLimiter *auth.Limiter
 	// 插件形态：非空时把前端静态站发在 `/`。
 	webDir string
+	// setup 成功后落盘（nil = 只留在内存，测试用）。
+	persistPassword func(string) error
 }
 
 // New 组装服务；Uploads/Shares 为 nil 时按 config 自动创建。
@@ -112,7 +118,10 @@ func New(o Options) (*Server, error) {
 		now:           now,
 		publicLimiter: auth.NewLimiter(60, time.Minute),
 		unlockLimiter: auth.NewLimiter(5, 5*time.Minute),
+		setupLimiter:  auth.NewLimiter(5, 5*time.Minute),
 		webDir:        strings.TrimSpace(o.WebDir),
+
+		persistPassword: o.PersistPassword,
 	}
 	return s, nil
 }
@@ -151,6 +160,7 @@ func (s *Server) routes() http.Handler {
 	mux := http.NewServeMux()
 
 	// 会话
+	mux.HandleFunc("POST /api/setup", s.handleSetup)
 	mux.HandleFunc("POST /api/login", s.handleLogin)
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/me", s.handleMe)
@@ -175,6 +185,7 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/trash/purge", s.handleTrashPurge)
 
 	// 下载 / 打包
+	mux.HandleFunc("GET /api/link", s.handleLink)
 	mux.HandleFunc("GET /api/download", s.handleDownload)
 	mux.HandleFunc("POST /api/zip", s.handleZip)
 
@@ -292,16 +303,21 @@ func (s *Server) withSecurityHeaders(next http.Handler) http.Handler {
 func (s *Server) withAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/api/login", "/api/healthz":
+		case "/api/login", "/api/healthz", "/api/setup":
 			next.ServeHTTP(w, r)
 			return
 		}
-		cookie, err := r.Cookie(auth.CookieName)
-		if err != nil || strings.TrimSpace(cookie.Value) == "" {
+		// 短签名下载：无会话也能进 handler（由 handler 校验路径 + 过期）。
+		if signedDownloadRequest(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		token := s.sessionToken(r)
+		if token == "" {
 			writeError(w, "EAUTH", "未登录", http.StatusUnauthorized)
 			return
 		}
-		if _, verr := s.auth.Verify(cookie.Value); verr != nil {
+		if _, verr := s.auth.Verify(token); verr != nil {
 			msg := "会话已过期，请重新登录"
 			if errors.Is(verr, auth.ErrInvalid) {
 				msg = "会话无效，请重新登录"
@@ -311,6 +327,28 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// sessionToken 取会话：`Authorization: Bearer` 优先（跨站），否则 Cookie（同源）。
+func (s *Server) sessionToken(r *http.Request) string {
+	if h := strings.TrimSpace(r.Header.Get("Authorization")); h != "" {
+		if len(h) > 7 && strings.EqualFold(h[:7], "bearer ") {
+			return strings.TrimSpace(h[7:])
+		}
+	}
+	if c, err := r.Cookie(auth.CookieName); err == nil {
+		return strings.TrimSpace(c.Value)
+	}
+	return ""
+}
+
+// signedDownloadRequest 是否是「带 st 的单文件下载」（唯一无需会话的 GET 写面）。
+func signedDownloadRequest(r *http.Request) bool {
+	if r.Method != http.MethodGet || r.URL.Path != "/api/download" {
+		return false
+	}
+	q := r.URL.Query()
+	return q.Get("st") != "" && q.Get("exp") != ""
 }
 
 func (s *Server) withCSRF(next http.Handler) http.Handler {

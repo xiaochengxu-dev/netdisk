@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"strconv"
@@ -54,11 +55,16 @@ type Manager struct {
 	sessions map[string]int64 // nonce → exp(unix)
 }
 
-// New 创建 Manager。passwordSHA256Hex 是 sha256(密码) 的 hex（config 里的值）。
+// New 创建 Manager。passwordSHA256Hex 是 sha256(密码) 的 hex；
+// **允许为空**：首启自举时服务先进入 setup 模式，由 `POST /api/setup` 写入。
 func New(passwordSHA256Hex, secret string, ttl time.Duration) (*Manager, error) {
-	passHash, err := hex.DecodeString(strings.TrimSpace(passwordSHA256Hex))
-	if err != nil || len(passHash) != sha256.Size {
-		return nil, errors.New("auth: password_sha256 必须是 64 位 hex")
+	var passHash []byte
+	if s := strings.TrimSpace(passwordSHA256Hex); s != "" {
+		b, err := hex.DecodeString(s)
+		if err != nil || len(b) != sha256.Size {
+			return nil, errors.New("auth: password_sha256 必须是 64 位 hex")
+		}
+		passHash = b
 	}
 	if strings.TrimSpace(secret) == "" {
 		return nil, errors.New("auth: session_secret 不能为空")
@@ -75,10 +81,51 @@ func New(passwordSHA256Hex, secret string, ttl time.Duration) (*Manager, error) 
 	}, nil
 }
 
+// HasPassword 是否已设置访问密码（false = 处于 setup 模式）。
+func (m *Manager) HasPassword() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.passHash) == sha256.Size
+}
+
+// SetPasswordHash 设置密码哈希（64 位 hex），用于首启 setup。
+func (m *Manager) SetPasswordHash(passwordSHA256Hex string) error {
+	b, err := hex.DecodeString(strings.TrimSpace(passwordSHA256Hex))
+	if err != nil || len(b) != sha256.Size {
+		return errors.New("auth: password_sha256 必须是 64 位 hex")
+	}
+	m.mu.Lock()
+	m.passHash = b
+	m.mu.Unlock()
+	return nil
+}
+
+// SignResource 生成单文件短签名：绑定 path 与过期时间（`resource.v1.<exp>.<path>`）。
+func (m *Manager) SignResource(path string, exp int64) string {
+	payload := "resource.v1." + strconv.FormatInt(exp, 10) + "." + path
+	mac := hmac.New(sha256.New, m.secret)
+	mac.Write([]byte(payload))
+	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+// VerifyResource 校验短签名（过期/空/不匹配都是 false）。
+func (m *Manager) VerifyResource(path, sig string, exp int64) bool {
+	if sig == "" || exp <= 0 || m.now().Unix() >= exp {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(m.SignResource(path, exp)), []byte(sig)) == 1
+}
+
 // CheckPassword 做 sha256 后常量时间比对。
 func (m *Manager) CheckPassword(password string) bool {
+	m.mu.Lock()
+	hash := append([]byte(nil), m.passHash...)
+	m.mu.Unlock()
+	if len(hash) != sha256.Size {
+		return false
+	}
 	sum := sha256.Sum256([]byte(password))
-	return subtle.ConstantTimeCompare(sum[:], m.passHash) == 1
+	return subtle.ConstantTimeCompare(sum[:], hash) == 1
 }
 
 // NewSession 生成会话串与到期时间。

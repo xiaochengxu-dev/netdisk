@@ -79,7 +79,10 @@ func newTestAPI(t *testing.T, mutate ...func(*config.Config)) *testAPI {
 	jar, _ := cookiejar.New(nil)
 	a := &testAPI{t: t, srv: ts, client: &http.Client{Jar: jar}, drv: drv, api: srv, data: cfg.Local.Root}
 	t.Cleanup(ts.Close)
-	a.loginOK()
+	// 空密码 = setup 模式，测试自己决定先 setup 还是先断言「未初始化」。
+	if cfg.Auth.PasswordSHA256 != "" {
+		a.loginOK()
+	}
 	return a
 }
 

@@ -1,10 +1,14 @@
-# 云匣 XDrive · HTTP API 契约 v1
+# 云匣 XDrive · HTTP API 契约 v1.2
 
 > 冻结版。前后端各自实现，**只认这一页**。改契约要同时改两处 `docs/API.md` 与实现，并在 PR 里说明。
+> **v1.2（2026-12-03）**：后端只以「XShell 托管的本机插件」形态运行；新增 `POST /api/setup`、
+> Bearer 会话、短签名下载链接、CORS 白名单。见 §0.1。
 
 ## 0. 通用
 
-- Base：同源 `/api`。线上 `https://netdisk.xiaochengxu.dev/api`；本地开发 `http://127.0.0.1:8791/api`。
+- Base：插件形态 `https://svc.localhost/<service_id>/api`（壳内，`service_id = xdrive`，
+  由 `svc.start` 返回的 `baseUrl` 决定）；本机开发用 `http://127.0.0.1:8791/api`。
+  站点本身（`https://netdisk.xiaochengxu.dev`）**不提供 `/api`**——浏览器里没有后端是设计，不是故障。
 - **API 基址规则**（`js/config.js`，设置页「后端服务…」也改这里）：
   1. 地址栏 `?api=http://127.0.0.1:13002` —— 优先级最高，调试用；
   2. 本机保存的地址（localStorage `xdrive:api-base`，插件形态用）；
@@ -36,7 +40,22 @@
 
 - 写操作（POST/PUT/DELETE）必须带 `X-XD-Request: 1`（防 CSRF 的简单校验；非浏览器客户端同样要带）。
   不带 → `403 EFORBIDDEN`。
-- `healthz` 不需要会话；其余 `/api/*` 全部需要会话 Cookie。
+- `healthz` 与 `setup` 不需要会话；其余 `/api/*` 全部需要会话。
+
+### 0.1 插件形态（v1.2）
+
+后端不在站点上跑，只在 XShell 里由 `svc.*` 拉起（`service_id = xdrive`）。因此：
+
+| 项 | 约定 |
+|---|---|
+| 地址 | `svc.start` 返回 `baseUrl = https://svc.localhost/xdrive`；API 基址 = `<baseUrl>/api` |
+| 首启 | 没有 `config.json` 也能启动：自举会话密钥到 `<data>/state/`，`GET /api/healthz` 返回 `setupRequired: true` |
+| 设密码 | `POST /api/setup {password}`，**只在未设置密码时可调用一次**，之后返回 `403 EFORBIDDEN`；同 IP 5 次/5 分钟 |
+| 会话 | 跨站（`netdisk.xiaochengxu.dev → svc.localhost`）不依赖 Cookie，用 **Bearer**；同源（本地 dev / 插件自带前端）仍发 `xd_sid` Cookie |
+| CORS | 只放行启动参数 `-app-origin` 指定的源；`Access-Control-Allow-Headers: Authorization, Content-Type, X-XD-Request`；暴露 `Content-Range` / `Content-Disposition` / `ETag` / `Accept-Ranges`；预检 `OPTIONS` 一律放行到路由 |
+| 媒体 | `<video>` / `<img>` / `<iframe>` 带不了 `Authorization`，用 `GET /api/link` 换短签名 URL（§5.1） |
+| 凭据 | 密码哈希、会话密钥、存储 AK/SK 只在本机；日志不打印 query、body、token |
+
 
 ### Entry 结构
 
@@ -59,18 +78,31 @@
 
 ## 1. 会话
 
+### `POST /api/setup`（v1.2）
+```json
+{ "password": "……" }
+→ 200 { "ok": true, "token": "v1.<exp>.<nonce>.<mac>", "expires": 1790000000 }
+```
+- 只在「还没有设置过密码」时可调用一次；之后 → `403 EFORBIDDEN`。
+- 密码长度 8–128；同 IP 5 次/5 分钟 → `429 ERATE`。
+- 成功后可直接用返回的 token（等价于登录）。
+
 ### `POST /api/login`
 ```json
 { "password": "……" }
-→ 200 { "ok": true, "user": "owner", "expires": 1790000000 }
-    Set-Cookie: xd_sid=v1.<exp>.<nonce>.<mac>; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000
+→ 200 { "ok": true, "user": "owner", "expires": 1790000000,
+        "token": "v1.<exp>.<nonce>.<mac>" }
+    Set-Cookie: xd_sid=<同一个值>; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000
 ```
 - 错误：`EINVAL`（空密码）、`EAUTH`（密码错）、`ERATE`（5 次/5 分钟/IP）。
-- 本地 http 调试（`127.0.0.1`）时服务端不加 `Secure`，方便 `tools/serve.ps1`。
+- **跨站用 `Authorization: Bearer <token>`**；同源可以直接用 Cookie。两种都认。
+- 本地 http 调试（`127.0.0.1`）时服务端不加 `Secure`，方便本地起静态站。
 
-### `POST /api/logout` → `{ "ok": true }`（清 Cookie）
+### `POST /api/logout` → `{ "ok": true }`（吊销 token + 清 Cookie）
 ### `GET /api/me` → `{ "user":"owner", "driver":"local|s3", "root":"/", "shell":false }`
-### `GET /api/healthz` → `{ "ok":true, "driver":"local", "version":"0.1.0", "buildId":"dev", "uptimeS":123 }`
+### `GET /api/healthz` → `{ "ok":true, "driver":"local", "version":"0.1.0", "buildId":"dev",
+                           "uptimeS":123, "setupRequired":false }`
+- 唯一无需鉴权的端点，壳用它做启动健康检查；`setupRequired` 告诉前端是否先走 setup。
 
 ---
 
@@ -175,6 +207,19 @@ DELETE /api/upload?uploadId=u_7f3a…     （取消，清临时文件）
 - 单次 ≤ 2000 个顶层项，递归后 ≤ 20000 条，否则 `ELIMIT`。
 - 无 `Content-Length`（流式）；前端用 `fetch` + `ReadableStream` 显示进度。
 
+### 5.1 短签名下载链接（v1.2）
+
+`<video>` / `<audio>` / `<img>` / `<iframe>` 无法带 `Authorization`，用一次性短链接代替：
+
+```text
+GET /api/link?path=/docs/a.mp4&ttl=600      （需要会话；ttl 1..3600，缺省 300）
+→ 200 { "url": "/api/download?path=%2Fdocs%2Fa.mp4&exp=1790000123&st=<签名>", "expires": 1790000123 }
+```
+
+- 签名 = `base64url(HMAC-SHA256(session_secret, "resource.v1." + exp + "." + path))`，绑定 path 与过期时间；
+- `GET /api/download` 在**没有会话**时接受 `st`；过期/路径不符 → `401 EAUTH`；
+- 只给单文件下载；ZIP（POST）和写操作不接受 `st`。
+
 ---
 
 ## 6. 分享链接（v1：只读）
@@ -257,8 +302,14 @@ POST /s/<token>/unlock      → body { "password": "…" } → 200 { "ok":true }
 
 ## 7. 前端约定
 
-- 所有写请求带 `X-XD-Request: 1`；`fetch` 一律 `credentials: "same-origin"`。
-- 401 → 清状态、跳登录页（`/?login=1`）。
+- 所有写请求带 `X-XD-Request: 1`；跨站请求带 `Authorization: Bearer <token>`（token 存 `localStorage`，
+  退出登录即删），同源可以继续用 Cookie。
+- 401 → 清 token/状态、跳登录页（`/?login=1`）。
+- 预览（图片/视频/音频/PDF）：先 `GET /api/link` 换签名 URL，再喂给 `<img>` / `<video>` / `<iframe>`；
+  纯文本/Markdown 用 `fetch` + Bearer（服务端已转码成 UTF-8）。
+- 壳内批量下载：`net.download`，URL 用签名链接或带 `Authorization` 头（壳只允许把 `Authorization`
+  发往自身 origin 或已批准主机，`svc.localhost` 在批准后属于后者）。
+- 浏览器里没有壳：不显示「存储服务出错」，显示「需要在 XShell 中使用」。
 - 错误统一 `XUI.ui.toast(code + '：' + message)`，`EEXIST` 走「替换/跳过」对话框而不是 toast。
 - 拖拽上传用 `webkitGetAsEntry()` 递归目录，保持相对路径（`/dest/<dir>/<sub>/<file>`）。
 - 复制粘贴：应用内剪贴板 = `application/x-xdrive+json` + `text/plain` 兜底（`{"op":"copy|cut","paths":[…]}`），

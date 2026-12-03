@@ -23,7 +23,28 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		s.writeErr(w, r, err)
 		return
 	}
+	if !s.downloadAuthorized(w, r, clean) {
+		return
+	}
 	s.serveDownload(w, r, clean)
+}
+
+// downloadAuthorized：有会话就过；没有会话则要求 `st`/`exp` 短签名对得上。
+// 这是唯一允许「无会话读」的路径（媒体元素带不了 Authorization）。
+func (s *Server) downloadAuthorized(w http.ResponseWriter, r *http.Request, clean string) bool {
+	if token := s.sessionToken(r); token != "" {
+		if _, err := s.auth.Verify(token); err == nil {
+			return true
+		}
+	}
+	q := r.URL.Query()
+	sig := q.Get("st")
+	exp, perr := strconv.ParseInt(q.Get("exp"), 10, 64)
+	if sig != "" && perr == nil && s.auth.VerifyResource(clean, sig, exp) {
+		return true
+	}
+	writeError(w, codeAuth, "未登录或下载链接已过期", http.StatusUnauthorized)
+	return false
 }
 
 // serveDownload 是下载实现（/api/download 与 /s/<token>/download 共用）：
