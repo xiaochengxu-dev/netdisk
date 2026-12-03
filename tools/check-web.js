@@ -139,6 +139,31 @@ function checkHtmlRefs() {
   }
 }
 
+/* ------------------------------------------------------------------ 3b. 登录提示位置 */
+
+// enable / blocked 模式会整体隐藏 #loginForm（只留按钮/提示）。
+// 提示若放在表单里会跟着一起消失——2026-12-03 线上真的空白过一次。
+function checkLoginNotice() {
+  const file = path.join(WEB, "index.html");
+  if (!fs.existsSync(file)) return;
+  const text = fs.readFileSync(file, "utf8");
+  const formAt = text.indexOf('id="loginForm"');
+  const errAt = text.indexOf('id="loginError"');
+  if (formAt < 0 || errAt < 0) {
+    fail(file, 0, "找不到 #loginForm / #loginError（登录页结构变了？）");
+    return;
+  }
+  if (errAt > formAt) {
+    fail(
+      file,
+      lineOf(text, errAt),
+      "loginError 不能放在 #loginForm 里：enable/blocked 模式会隐藏整个表单，提示会跟着消失"
+    );
+  } else {
+    pass("登录提示在表单之外（enable/blocked 模式仍可见）");
+  }
+}
+
 /* ------------------------------------------------------------------ 4. 外链 */
 
 const SCAN_EXT = /\.(html|css|js|mjs|webmanifest)$/;
@@ -346,6 +371,7 @@ function main() {
     checkJsSyntax();
     checkJson();
     checkHtmlRefs();
+    checkLoginNotice();
     checkExternal();
     checkCssColors();
     checkManifest();
