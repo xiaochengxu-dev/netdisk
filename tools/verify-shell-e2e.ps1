@@ -156,13 +156,14 @@ $started = 0
 if (Test-Path $auditDir) {
   foreach ($f in @(Get-ChildItem $auditDir -Filter '*.jsonl' -ErrorAction SilentlyContinue)) {
     foreach ($line in (Get-Content $f.FullName -ErrorAction SilentlyContinue)) {
-      if ($line -match '"event":"svc\.install"') { $installed++ }
-      if ($line -match '"event":"svc\.start"') { $started++ }
+      $isThisApp = $line -match ('"app_id":"' + [regex]::Escape($state.app_id) + '"')
+      if ($isThisApp -and $line -match '"event":"svc\.install"') { $installed++ }
+      if ($isThisApp -and $line -match '"event":"svc\.start"') { $started++ }
     }
   }
 }
-if ($installed -gt 0) { Ok "审计有 svc.install（$installed 次）" } else { Wait '审计里还没有 svc.install' }
-if ($started -gt 0) { Ok "审计有 svc.start（$started 次）" } else { Wait '审计里还没有 svc.start' }
+if ($installed -gt 0) { Ok "本应用审计有 svc.install（$installed 次）" } else { Wait '本应用审计里还没有 svc.install' }
+if ($started -gt 0) { Ok "本应用审计有 svc.start（$started 次）" } else { Wait '本应用审计里还没有 svc.start' }
 
 # ---- 汇总 ----
 Write-Host ''

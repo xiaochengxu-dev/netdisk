@@ -138,6 +138,14 @@
   /** 登录页的四种形态：login（普通）/ setup（首启设密码）/ enable（启用本机服务）/ blocked（浏览器/旧壳）。 */
   var loginMode = "login";
 
+  /** 只更新登录页提示，不重置表单/模式（启用进度每秒刷新用）。 */
+  function showNotice(message) {
+    var err = $("loginError");
+    if (!err) return;
+    err.textContent = message || "";
+    err.hidden = !message;
+  }
+
   function showLogin(message, mode) {
     S.get().authed = false;
     $("mainView").hidden = true;
@@ -1681,21 +1689,44 @@
     });
   }
 
+  /** 启用失败时按错误码补一句「怎么处理」；其余交回 API.describe。 */
+  function enableErrorText(err) {
+    var code = err && err.code;
+    if (code === "EBUSY") return "已有一个安装在进行中，请等它结束或重开应用后再试。";
+    if (code === "ENOENT") return "插件还没有安装好，请重试「启用本机服务」。";
+    if (code === "EPERM") return "权限被拒绝：请在 XShell 面板里允许本应用运行本机服务（svc.local）后重试。";
+    if (code === "ELIMIT") return "插件文件超过大小限制，请检查站点发布产物。";
+    return API.describe(err);
+  }
+
   /** 登录页「启用本机服务」：下载/校验（壳弹确认）→ 启动 → 切到 svc.localhost。 */
   function bindEnable() {
     var btn = $("loginEnable");
     if (!btn) return;
+    var busy = false;
     btn.addEventListener("click", function () {
-      if (!XD.service || !XD.service.supported()) return;
+      if (busy || !XD.service || !XD.service.supported()) return;
+      busy = true;
       btn.disabled = true;
-      showLogin("正在准备本机服务…", "enable");
+      var t0 = Date.now();
+      function progress() {
+        var s = Math.max(0, Math.round((Date.now() - t0) / 1000));
+        showNotice("正在启用本机服务…已等待 " + s + " 秒。首次需下载约 10 MB（1–2 分钟），" +
+          "出现确认框后请点「允许」。");
+      }
+      progress();
+      var timer = global.setInterval(progress, 1000);
       XD.service.ensure().then(function (base) {
+        global.clearInterval(timer);
+        showNotice("正在启动服务…");
         XD.config.setApiBase(base || XD.service.BASE_URL);
         return startSession();
       }).catch(function (err) {
-        showLogin("启用失败：" + API.describe(err), "enable");
+        global.clearInterval(timer);
+        showLogin("启用失败：" + enableErrorText(err), "enable");
       }).finally(function () {
         btn.disabled = false;
+        busy = false;
       });
     });
   }
