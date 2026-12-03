@@ -32,7 +32,7 @@ docs/              架构、API、插件形态、XShell 本地应用协议
 | 后端跑起来（本地 dev，local 驱动 + 自带前端） | `go -C server run ./cmd/xdrive -config ../deploy/xdrive/config.dev.json -web ../web -seed` |
 | 无配置自举（模拟插件首启） | `go -C server run ./cmd/xdrive -addr 127.0.0.1:8791 -data ../.devdata/data -state ../.devdata/state` |
 | 后端测试 / 静态检查 | `go -C server test ./...` / `go -C server vet ./...` |
-| 打 Windows 插件（发布用） | `$env:GOOS='windows'; $env:CGO_ENABLED='0'; go -C server build -trimpath -o ..\web\plugin\xdrive-server.exe ./cmd/xdrive` |
+| 打 Windows 插件（发布用） | `$env:GOOS='windows'; $env:CGO_ENABLED='0'; go -C server build -trimpath -buildvcs=false -ldflags "-s -w" -o ..\web\plugin\xdrive-server.exe ./cmd/xdrive` |
 | 打包 Linux 二进制（旧形态参考） | `go -C server build -o ../build/xdrive ./cmd/xdrive`（`GOOS=linux GOARCH=amd64 CGO_ENABLED=0`） |
 | 静态站 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/serve.ps1`（8787，`/api` 反代 8791，仅开发） |
 | 前端门禁 | `node tools/check-web.js`（语法 + manifest + 引用 + 零外链 + sw VERSION） |
