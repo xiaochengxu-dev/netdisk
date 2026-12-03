@@ -47,7 +47,7 @@
 ```
 
 - **发布**：`git push` main → webhook 流水线（`xiaochengxu-dev/webhook: projects/netdisk.sh`）→ 门禁（check-web + go vet + go test）→ 交叉编译 → 注入 build-id → rsync + systemctl restart → 公网自校验。
-- **手工兜底**：`pwsh tools/deploy.ps1`。
+- **手工兜底**：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy.ps1`。
 - 详细决策见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)，接口契约见 [docs/API.md](docs/API.md)。
 
 ## 快速开始（本机）
@@ -68,10 +68,10 @@ go -C server run ./cmd/xdrive -config ../deploy/xdrive/config.dev.json -web ../w
 go -C server run ./cmd/xdrive -config ../deploy/xdrive/config.dev.json -seed
 
 # 前端（另开一个终端，http://127.0.0.1:8787/）
-pwsh tools/serve.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/serve.ps1
 ```
 
-或者一条命令：`pwsh tools/dev.ps1`（起后端 + 静态站，自动 seed）。
+或者一条命令：`powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1`（起后端 + 静态站，自动 seed）。
 
 云端只发静态站时（`https://netdisk.xiaochengxu.dev`），页面没有 `/api` 代理：
 登录页底部「后端服务地址…」或右上角「⋯ → 后端服务…」可以指向本机插件地址；

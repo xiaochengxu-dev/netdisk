@@ -21,7 +21,7 @@ bash ~/xdrive/install-mf01.sh
 
 # 2) 发布代码（任选其一）
 #    a. push 到 GitHub → webhook 流水线（推荐）
-#    b. 本机 pwsh tools/deploy.ps1
+#    b. 本机 powershell -NoProfile -ExecutionPolicy Bypass -File tools/deploy.ps1
 ```
 
 ## 切存储驱动（只改 config + restart，不动代码）

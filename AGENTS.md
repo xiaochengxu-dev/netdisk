@@ -30,10 +30,10 @@ docs/              架构、API、XShell 本地应用协议
 | 后端跑起来（本地，local 驱动） | `go -C server run ./cmd/xdrive -config ../deploy/xdrive/config.dev.json` |
 | 后端测试 | `go -C server test ./...` |
 | 后端静态检查 | `go -C server vet ./...` |
-| 静态站 | `pwsh tools/serve.ps1`（默认 <http://127.0.0.1:8787/>，自动把 `/api` 反代到 8791） |
+| 静态站 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/serve.ps1`（默认 <http://127.0.0.1:8787/>，自动把 `/api` 反代到 8791） |
 | 前端语法门 | `node tools/check-web.js`（`node --check` 全部 js + manifest JSON + 引用文件存在） |
 | 静态预压缩 | `node tools/precompress-web.js`（文本资源生成 `.gz`；`--check` 只检查不写盘；发布流水线自动跑） |
-| 一键本地联调 | `pwsh tools/dev.ps1`（seed 数据 + 起后端 8791 + 起静态 8787） |
+| 一键本地联调 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1`（seed 数据 + 起后端 8791 + 起静态 8787） |
 | 打包 Linux 二进制 | `go -C server build -o ../build/xdrive ./cmd/xdrive`（`GOOS=linux GOARCH=amd64 CGO_ENABLED=0`） |
 
 ## 3. 最容易踩的坑
