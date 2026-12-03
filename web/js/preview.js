@@ -198,7 +198,7 @@
     var entry = current();
     if (!entry) return;
     var kind = F.kindOf(entry);
-    var url = API.downloadUrl(entry.path);
+    var url = "";
 
     el.name.textContent = entry.name || U.basename(entry.path);
     el.meta.textContent = (kind === "folder" ? "文件夹" : F.typeName(entry)) +
@@ -212,6 +212,18 @@
     model.requestId += 1;
     var rid = model.requestId;
 
+    /** 媒体地址要等签名链接（跨站不能带 Authorization）。 */
+    function withUrl(apply) {
+      API.previewUrl(entry.path).then(function (u) {
+        if (rid !== model.requestId) return;
+        url = u;
+        apply(u);
+      }).catch(function (err) {
+        if (rid !== model.requestId) return;
+        setMessage("warn", "读取失败", API.describe(err));
+      });
+    }
+
     if (kind === "image") {
       var img = U.el("img", "xd-preview-image");
       img.alt = entry.name || "";
@@ -224,7 +236,7 @@
       });
       el.body.appendChild(img);
       paintImage();
-      loadImage(img, entry, url);
+      withUrl(function (u) { loadImage(img, entry, u); });
       return;
     }
 
@@ -232,12 +244,12 @@
       var video = U.el("video");
       video.controls = true;
       video.preload = "metadata";
-      video.src = url;
       video.addEventListener("error", function () {
         setMessage("warn", "视频无法播放", "浏览器不支持这个编码，可以下载后本地播放。");
       });
       el.foot.textContent = "拖动进度条按需请求（服务端支持 Range）";
       el.body.appendChild(video);
+      withUrl(function (u) { video.src = u; });
       return;
     }
 
@@ -245,18 +257,18 @@
       var audio = U.el("audio");
       audio.controls = true;
       audio.preload = "metadata";
-      audio.src = url;
       el.foot.textContent = "音频播放中";
       el.body.appendChild(audio);
+      withUrl(function (u) { audio.src = u; });
       return;
     }
 
     if (kind === "pdf") {
       var frame = U.el("iframe", "xd-preview-frame");
-      frame.src = url;
       frame.title = entry.name || "PDF 预览";
       el.foot.textContent = "PDF 由浏览器内置查看器渲染";
       el.body.appendChild(frame);
+      withUrl(function (u) { frame.src = u; });
       return;
     }
 

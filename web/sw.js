@@ -50,6 +50,7 @@ const PRECACHE = [
   "js/state.js",
   "js/selection.js",
   "js/host.js",
+  "js/service.js",
   "js/fileicons.js",
   "js/listview.js",
   "js/gridview.js",

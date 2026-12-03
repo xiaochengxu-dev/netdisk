@@ -34,7 +34,24 @@
     }
   ],
   "x_shell": {
-    "min_shell_version": "0.3",
-    "permissions": ["net.download", "fs.dir.request"]
+    "min_shell_version": "0.5",
+    "permissions": ["net.download", "fs.dir.request", "svc.local"],
+    "svc": [
+      {
+        "id": "xdrive",
+        "name": "XDrive Server",
+        "artifact": {
+          "url": "/plugin/xdrive-server.exe",
+          "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        },
+        "args": [
+          "-addr", "127.0.0.1:{port}",
+          "-data", "{appdata}/xdrive",
+          "-app-origin", "{origin}"
+        ],
+        "health": "/api/healthz",
+        "startOnOpen": true
+      }
+    ]
   }
 }

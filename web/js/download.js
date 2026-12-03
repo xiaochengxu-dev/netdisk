@@ -333,10 +333,13 @@
       var chain = Promise.resolve();
       files.forEach(function (path, idx) {
         chain = chain.then(function () {
-          return XD.host.download({
-            url: API.downloadUrl(path),
-            filename: U.basename(path),
-            kind: "file"
+          // 跨站（svc.localhost）用短签名 URL；壳的 net.download 认得 svc 地址并转发。
+          return API.previewUrl(path).then(function (url) {
+            return XD.host.download({
+              url: url,
+              filename: U.basename(path),
+              kind: "file"
+            });
           }).then(function () {
             paint(card, idx + 1, files.length, 0);
             return true;

@@ -5,36 +5,39 @@
 
 ## 0. 红线
 
-1. **凭据不进仓库**：COS / SeaweedFS 的 SecretId/SecretKey、登录密码哈希、会话密钥，只在 mf01 的
-   `~/.config/xdrive/config.json`（600）或 systemd EnvironmentFile 里。仓库只有 `deploy/xdrive/config.example.json` 占位。
+1. **凭据不进仓库**：COS / SeaweedFS 的 SecretId/SecretKey、密码哈希、会话密钥，只在该插件的本机
+   state 目录（`{appdata}` / `<state>/auth.json`，0600）或用户自己的 `config.json` 里。
+   仓库只有 `deploy/xdrive/config.example.json` 占位。
 2. **不读 `D:\xiaochengxu.dev\qcloud\cred\`**：那是 Windows 凭据管理器的唯一入口，agent 不读取、不复制、不打印。
 3. **路径安全**：所有出入参路径必须 `path.Clean` + 校验仍在根内；ZIP 条目、`Content-Disposition` 都要防注入。
 4. **前端零外链**：不 CDN、不 google fonts、不 telemetry。XUI 与图标全部本地。
-5. **`/api/*` 全鉴权**（除 `login` / `healthz`）；写请求必须带 `X-XD-Request: 1`。
+5. **`/api/*` 全鉴权**（除 `login` / `setup` / `healthz`）；写请求必须带 `X-XD-Request: 1`。
 
 ## 1. 形态
 
 ```text
-server/            Go 单二进制（纯 stdlib，无第三方依赖），mf01 上 systemd 跑在 127.0.0.1:13002
-web/               纯静态 PWA（零构建），发布到 ~/zhai-demo/nginx/html/netdisk/
-  vendor/xui/      从 github.com/xiaochengxu-dev/ui 复制来的设计系统（带 VENDOR.json 记录版本）
-deploy/xiaozhai/   mf01 nginx vhost、systemd unit、config 模板
+server/            Go 单二进制（纯 stdlib，无第三方依赖）：只发 /api，由 XShell 按 manifest 托管
+web/               纯静态 PWA（零构建）：发布到香港静态站；plugin/ 里放随站发布的 xdrive-server.exe
+deploy/            本地开发配置 + mf01 旧形态参考（systemd/nginx 已不参与线上）
 tools/             本地开发脚本、门禁、mock API
-docs/              架构、API、XShell 本地应用协议
+docs/              架构、API、插件形态、XShell 本地应用协议
 ```
+
+站点是**纯静态**的：没有 `/api` 反代，也不跑常驻后端；后端生命周期归 XShell（bridge 0.5）。
 
 ## 2. 命令
 
 | 动作 | 命令 |
 |---|---|
-| 后端跑起来（本地，local 驱动） | `go -C server run ./cmd/xdrive -config ../deploy/xdrive/config.dev.json` |
-| 后端测试 | `go -C server test ./...` |
-| 后端静态检查 | `go -C server vet ./...` |
-| 静态站 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/serve.ps1`（默认 <http://127.0.0.1:8787/>，自动把 `/api` 反代到 8791） |
-| 前端语法门 | `node tools/check-web.js`（`node --check` 全部 js + manifest JSON + 引用文件存在） |
-| 静态预压缩 | `node tools/precompress-web.js`（文本资源生成 `.gz`；`--check` 只检查不写盘；发布流水线自动跑） |
-| 一键本地联调 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1`（seed 数据 + 起后端 8791 + 起静态 8787） |
-| 打包 Linux 二进制 | `go -C server build -o ../build/xdrive ./cmd/xdrive`（`GOOS=linux GOARCH=amd64 CGO_ENABLED=0`） |
+| 后端跑起来（本地 dev，local 驱动 + 自带前端） | `go -C server run ./cmd/xdrive -config ../deploy/xdrive/config.dev.json -web ../web -seed` |
+| 无配置自举（模拟插件首启） | `go -C server run ./cmd/xdrive -addr 127.0.0.1:8791 -data ../.devdata/data -state ../.devdata/state` |
+| 后端测试 / 静态检查 | `go -C server test ./...` / `go -C server vet ./...` |
+| 打 Windows 插件（发布用） | `$env:GOOS='windows'; $env:CGO_ENABLED='0'; go -C server build -trimpath -o ..\web\plugin\xdrive-server.exe ./cmd/xdrive` |
+| 打包 Linux 二进制（旧形态参考） | `go -C server build -o ../build/xdrive ./cmd/xdrive`（`GOOS=linux GOARCH=amd64 CGO_ENABLED=0`） |
+| 静态站 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/serve.ps1`（8787，`/api` 反代 8791，仅开发） |
+| 前端门禁 | `node tools/check-web.js`（语法 + manifest + 引用 + 零外链 + sw VERSION） |
+| 静态预压缩 | `node tools/precompress-web.js`（发布流水线在 inject 之后跑） |
+| 一键本地联调 | `powershell -NoProfile -ExecutionPolicy Bypass -File tools/dev.ps1` |
 
 ## 3. 最容易踩的坑
 
@@ -47,17 +50,19 @@ docs/              架构、API、XShell 本地应用协议
 - **虚拟列表**：万级条目不要一次渲染；用 `.xui-vlist` 的行高固定 + 窗口化。
 - **预压缩顺序**：`tools/precompress-web.js` 必须在 `inject_build_id` **之后**跑，否则 `index.html` / `sw.js` 的
   `.gz` 是上一版内容；`web/**/*.gz` 不进 git（流水线现场生成），`nginx` 用 `gzip_static` 直接吐。
-- **XShell 里页面下载会被拦截**：检测到 `window.XSHELL` 时批量下载走 `net.download`，否则走 `fetch` 流。
-- **nginx 上传**：`client_max_body_size 0` + `proxy_request_buffering off`，否则大文件先落 nginx 临时盘。
+- **XShell 里页面下载会被拦截**：检测到 `window.XSHELL` 时批量下载走 `net.download` + 短签名 URL，否则走 `fetch` 流。
+- **跨站不能用 Cookie**：`netdisk… → svc.localhost` 用 Bearer token；`<video>/<img>/<iframe>` 带不了 header，
+  必须走 `GET /api/link` 的短签名 URL。
 
 ## 4. 发布
 
 `git push` main → webhook（mf01 `~/webhook`）→ `projects/netdisk-static.sh`：
 
 1. `node tools/check-web.js` 前端门禁；
-2. 静态站 `inject_build_id` + 预压缩 → 香港 `/srv/sites/xiaochengxu/netdisk/current`；
-3. 公网自校验 `/`、`/manifest.webmanifest`、`build.json`。
+2. 交叉编译 Windows 插件（`GOOS=windows`，Go 在 mf01 的 `~/.local/go/bin`）→ `web/plugin/xdrive-server.exe`，
+   把 sha256 写回 `web/manifest.webmanifest` 的 `x_shell.svc` 声明；
+3. `inject_build_id` + 预压缩 → 香港 `/srv/sites/xiaochengxu/netdisk/current`；
+4. 公网自校验 `/`、`/manifest.webmanifest`、`build.json`、插件文件 200。
 
-Go 服务端不再随 push 发布；它作为可选插件单独发到
-<https://plugins.xiaochengxu.dev/plugins/xdrive-server/>（Windows/Linux 二进制 + SHA256）。
-旧的 `projects/netdisk.sh` 保留作后端/插件构建参考。
+站点是**纯静态**的：线上没有 `/api`，后端只由 XShell 按 manifest 声明下载并托管（bridge 0.5）。
+

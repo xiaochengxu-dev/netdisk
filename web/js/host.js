@@ -15,7 +15,11 @@
 
   var CAPS = [
     { name: "net.download", label: "下载到本机", since: "0.3" },
-    { name: "fs.dir.request", label: "申请保存目录", since: "0.2" }
+    { name: "fs.dir.request", label: "申请保存目录", since: "0.2" },
+    { name: "svc.list", label: "本机服务状态", since: "0.5" },
+    { name: "svc.install", label: "安装本机服务", since: "0.5" },
+    { name: "svc.start", label: "启动本机服务", since: "0.5" },
+    { name: "svc.stop", label: "停止本机服务", since: "0.5" }
   ];
 
   /** 权限被拒时统一指路：壳面板 → 应用 → 权限与目录（比单说 EPERM 有用）。 */

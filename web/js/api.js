@@ -138,6 +138,10 @@
       headers: headers
     };
 
+    // 跨站（netdisk → svc.localhost）不带 Cookie 语义，用 Bearer；同源也认（api 端两种都收）。
+    var token = XD.config && XD.config.getToken ? XD.config.getToken() : "";
+    if (token) headers["Authorization"] = "Bearer " + token;
+
     if (o.signal) init.signal = o.signal;
 
     if (method !== "GET" && method !== "HEAD") {
@@ -181,6 +185,40 @@
 
   function login(password) {
     return request("POST", "login", { body: { password: String(password || "") } });
+  }
+
+  /** 首启设置访问密码（只在未设置时可成功；成功后返回 token）。 */
+  function setup(password) {
+    return request("POST", "setup", { body: { password: String(password || "") } });
+  }
+
+  /** 短签名下载链接（媒体元素带不了 Authorization）。 */
+  function link(path, ttl) {
+    return request("GET", "link", { query: { path: path, ttl: ttl } });
+  }
+
+  /** 把 `/api/...` 解析成绝对 URL（跨站时媒体元素需要绝对地址）。 */
+  function absoluteUrl(rel) {
+    if (!rel) return "";
+    if (/^https?:/i.test(rel)) return rel;
+    try {
+      var base = base().replace(/\/+$/, "");
+      var origin = new URL(base, global.location.href).origin;
+      return new URL(rel, origin).href;
+    } catch (err) {
+      return rel;
+    }
+  }
+
+  /** 预览/媒体地址：有 token（跨站）就走短签名；否则沿用同源下载地址。 */
+  function previewUrl(path) {
+    var token = XD.config && XD.config.getToken ? XD.config.getToken() : "";
+    if (!token) return Promise.resolve(downloadUrl(path));
+    return link(path, 600).then(function (res) {
+      return absoluteUrl(res && res.url);
+    }).catch(function () {
+      return downloadUrl(path);
+    });
   }
 
   function logout() {
@@ -367,6 +405,8 @@
     base: base,
     apiUrl: apiUrl,
     downloadUrl: downloadUrl,
+    absoluteUrl: absoluteUrl,
+    previewUrl: previewUrl,
     describe: describe,
     reportError: reportError,
     isOffline: isOffline,
@@ -374,6 +414,8 @@
     request: request,
 
     login: login,
+    setup: setup,
+    link: link,
     logout: logout,
     me: me,
     healthz: healthz,

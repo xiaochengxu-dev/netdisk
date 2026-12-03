@@ -36,7 +36,9 @@
   }
 
   function supported() {
-    return !!(XD.host && XD.host.has && XD.host.has("svc.install") && XD.host.has("svc.start"));
+    // 暂不接入：bridge 0.5 的 svc.install 只接受 manifest 声明，locald 还没按新契约声明。
+    // 见 docs/XSHELL-LOCAL-APP.md §3「不做什么」；接入时再打开这里。
+    return false;
   }
 
   function load() {

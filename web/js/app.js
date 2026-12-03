@@ -135,7 +135,10 @@
    * 3. 登录
    * ========================================================================== */
 
-  function showLogin(message) {
+  /** 登录页的四种形态：login（普通）/ setup（首启设密码）/ enable（启用本机服务）/ blocked（浏览器/旧壳）。 */
+  var loginMode = "login";
+
+  function showLogin(message, mode) {
     S.get().authed = false;
     $("mainView").hidden = true;
     $("loginView").hidden = false;
@@ -144,6 +147,20 @@
     if (panel) panel.hidden = true;
     if (XD.preview) XD.preview.close();
 
+    loginMode = mode || "login";
+    var form = $("loginForm");
+    if (form) form.hidden = loginMode === "enable" || loginMode === "blocked";
+    var enable = $("loginEnable");
+    if (enable) enable.hidden = loginMode !== "enable";
+    var confirmWrap = $("loginConfirmWrap");
+    if (confirmWrap) confirmWrap.hidden = loginMode !== "setup";
+    var pwLabel = $("loginPasswordLabel");
+    if (pwLabel) pwLabel.textContent = loginMode === "setup" ? "设置访问密码（至少 8 位）" : "访问密码";
+    var submitText = $("loginSubmitText");
+    if (submitText) submitText.textContent = loginMode === "setup" ? "设置并进入" : "进入云匣";
+    var pw = $("loginPassword");
+    if (pw) pw.autocomplete = loginMode === "setup" ? "new-password" : "current-password";
+
     var err = $("loginError");
     if (err) {
       err.textContent = message || "";
@@ -151,10 +168,9 @@
     }
     var hint = $("loginHint");
     if (hint) hint.hidden = !(global.location.hostname === "127.0.0.1" || global.location.hostname === "localhost");
-    var input = $("loginPassword");
-    if (input) {
-      input.value = "";
-      global.setTimeout(function () { input.focus(); }, 60);
+    if (pw) {
+      pw.value = "";
+      global.setTimeout(function () { if (!form || !form.hidden) pw.focus(); }, 60);
     }
   }
 
@@ -170,11 +186,16 @@
     var err = $("loginError");
     if (err) err.hidden = true;
     if (btn) btn.disabled = true;
-    return API.login(password).then(function () {
+    var auth = loginMode === "setup"
+      ? API.setup(password)
+      : API.login(password);
+    return auth.then(function (res) {
+      if (res && res.token && XD.config.setToken) XD.config.setToken(res.token);
       return bootstrap();
     }).catch(function (e) {
       var msg = e && e.code === "EAUTH" ? "密码不对，再试一次"
         : e && e.code === "ERATE" ? "尝试太频繁，请等 5 分钟再试"
+        : e && e.code === "EFORBIDDEN" && loginMode === "setup" ? "已经设置过密码，请直接登录"
         : API.describe(e);
       if (err) {
         err.textContent = msg;
@@ -229,6 +250,7 @@
   /** 退出登录：吊销服务端会话 + 清本机数据（缓存/最近/剪贴板），回到登录页。 */
   function logout() {
     var finish = function () {
+      if (XD.config.setToken) XD.config.setToken("");
       XD.cache.clear();
       U.storageSet(RECENT_KEY, "[]");
       U.storageRemove(CFG.STORAGE.lastPath);
@@ -1630,17 +1652,50 @@
       ev.preventDefault();
       var input = $("loginPassword");
       var value = input ? input.value : "";
-      if (!value) {
-        var err = $("loginError");
+      var err = $("loginError");
+      function fail(msg) {
         if (err) {
-          err.textContent = "请输入访问密码";
+          err.textContent = msg;
           err.hidden = false;
         }
         if (input) input.focus();
+      }
+      if (!value) {
+        fail("请输入访问密码");
         return;
+      }
+      if (loginMode === "setup") {
+        if (value.length < 8) {
+          fail("访问密码至少 8 位");
+          return;
+        }
+        var confirm = $("loginConfirm");
+        if (!confirm || confirm.value !== value) {
+          fail("两次输入不一致");
+          return;
+        }
       }
       submitLogin(value).catch(function () {
         /* 错误已经显示在登录表单里 */
+      });
+    });
+  }
+
+  /** 登录页「启用本机服务」：下载/校验（壳弹确认）→ 启动 → 切到 svc.localhost。 */
+  function bindEnable() {
+    var btn = $("loginEnable");
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      if (!XD.service || !XD.service.supported()) return;
+      btn.disabled = true;
+      showLogin("正在准备本机服务…", "enable");
+      XD.service.ensure().then(function (base) {
+        XD.config.setApiBase(base || XD.service.BASE_URL);
+        return startSession();
+      }).catch(function (err) {
+        showLogin("启用失败：" + API.describe(err), "enable");
+      }).finally(function () {
+        btn.disabled = false;
       });
     });
   }
@@ -1720,6 +1775,7 @@
     S.loadPrefs();
 
     bindLogin();
+    bindEnable();
     bindToolbar();
     bindSidebar();
     bindSearch();
@@ -1734,6 +1790,7 @@
     XD.keys.init();
 
     API.onUnauthorized = function () {
+      if (XD.config.setToken) XD.config.setToken("");
       showLogin("会话已过期，请重新登录");
     };
 
@@ -1762,83 +1819,72 @@
       }
     }
 
-    /* 首屏：先判断会话 */
-    API.me().then(function (res) {
-      var me = res || {};
-      S.set({
-        meta: {
-          user: me.user || "",
-          driver: me.driver || "",
-          root: me.root || "/",
-          shell: !!me.shell || XD.host.inShell(),
-          version: me.version || "",
-          buildId: me.buildId || ""
-        }
-      }, "meta");
-      showMain();
-      applyMode(S.get().mode);
+    /* 首屏：先决定后端形态（浏览器 / 旧壳 / 待启用 / 可登录），再探健康检查。 */
+    beginSession();
+  }
 
-      if (readQuery("login")) {
-        showLogin("");
-        return;
+  /** 首屏：决定后端形态（浏览器 / 旧壳 / 待启用 / 可登录）。 */
+  function beginSession() {
+    return resolveBackend().then(function (state) {
+      if (state.mode === "blocked" || state.mode === "enable") {
+        showLogin(state.message, state.mode);
+        return null;
       }
-      var deep = readQuery("p");
-      if (deep) {
-        var norm = U.normalizePath(deep, U.isDirPath(deep) || deep === "/");
-        if (U.isDirPath(norm) || norm === "/") {
-          loadPath(norm, { replace: true });
-        } else {
-          pendingSelect = norm;
-          loadPath(U.parent(norm), { replace: true });
-        }
-      } else {
-        loadPath(U.normalizePath(S.get().path || "/", true), { replace: true });
-      }
-      loadTrashCount();
-    }).catch(function (err) {
-      if (err && err.code === "EAUTH") {
-        showLogin("");
-        return;
-      }
-      // 404 = 这个源上根本没有 /api（纯静态站，例如云端没有后端），不是"离线"。
-      // 别掉进只读主视图，否则界面显示「存储服务出错」，用户完全不知道该去装插件。
-      if (err && Number(err.status) === 404) {
-        showLogin(backendHint(err));
-        return;
-      }
-      // 离线/连不上服务器：不拦在登录页，用本地缓存进主视图（只读）
-      if (err && (err.code === "EOFFLINE" || err.code === "EIO")) {
-        S.set({
-          meta: {
-            user: "",
-            driver: "",
-            root: "/",
-            shell: XD.host.inShell(),
-            version: "",
-            buildId: ""
-          }
-        }, "meta");
-        S.set({ offlineCache: 0 }, "offlineCache");
-        showMain();
-        applyMode(S.get().mode);
-        paintOfflineChip();
-        var deep = readQuery("p");
-        loadPath(deep ? U.normalizePath(deep, true) : U.normalizePath(S.get().path || "/", true), { replace: true });
-        return;
-      }
-      showLogin(backendHint(err) || ("连不上服务器：" + API.describe(err)));
+      if (state.base) XD.config.setApiBase(state.base);
+      return startSession();
     });
   }
 
-  /** 云端静态站没有 /api 代理时给一句能照做的提示（而不是干巴巴的“连不上服务器”）。 */
-  function backendHint(err) {
-    var code = err && err.code ? String(err.code) : "";
-    var status = err && err.status ? Number(err.status) : 0;
-    if (code !== "ENOTFOUND" && status !== 404 && code !== "EPARSE") return "";
-    var base = (XD.config && XD.config.resolveApiBase) ? XD.config.resolveApiBase() : "/api";
-    if (base !== "/api") return "连不上 " + base + "：确认插件在跑、端口对得上。";
-    return "这个页面没有后端服务（/api 返回 404）。装好 XDrive Server 插件后，用它自带的地址打开；" +
-      "或点下方「后端服务地址…」把前端指向本机服务。";
+  /** 探 `/api/healthz`：未设密码 → setup；否则登录表单。 */
+  function startSession() {
+    return API.healthz().then(function (hz) {
+      if (hz && hz.setupRequired) {
+        showLogin("首次使用：设置一个访问密码（至少 8 位，只保存在本机）。", "setup");
+      } else {
+        showLogin("");
+      }
+      return hz;
+    }).catch(function (err) {
+      showLogin(
+        "连不上本机服务：" + API.describe(err) + "。请确认 XShell 里的本机服务已启动。",
+        "login"
+      );
+      throw err;
+    });
+  }
+
+  function resolveBackend() {
+    var source = XD.config.apiBaseSource ? XD.config.apiBaseSource() : "default";
+    // 调试/自定义地址优先：`?api=` 或已保存的地址不再走自动选择。
+    if (source === "query" || source === "stored") return Promise.resolve({ mode: "ready" });
+    if (XD.service && XD.service.supported()) {
+      return XD.service.find().then(function (svc) {
+        if (!svc) {
+          return { mode: "blocked", message: "当前 XShell 不认识这个应用的插件声明（需要 v0.5+）。" };
+        }
+        if (svc.installed && svc.running) {
+          return { mode: "ready", base: XD.service.BASE_URL };
+        }
+        return {
+          mode: "enable",
+          message: svc.installed
+            ? "本机服务已安装但未启动。"
+            : "首次使用：启用 XShell 托管的本机服务（会下载并校验插件，需要你确认一次）。"
+        };
+      }).catch(function (err) {
+        return { mode: "blocked", message: "读取本机服务状态失败：" + API.describe(err) };
+      });
+    }
+    if (XD.host && XD.host.inShell()) {
+      return Promise.resolve({
+        mode: "blocked",
+        message: "请升级 XShell（需要 v0.5+ 才能启用本机服务）。"
+      });
+    }
+    return Promise.resolve({
+      mode: "blocked",
+      message: "网盘后端由 XShell 托管的本机插件提供；请在 XShell 里打开本应用。"
+    });
   }
 
   global.document.addEventListener("DOMContentLoaded", function () {

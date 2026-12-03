@@ -300,9 +300,9 @@
       return "<tr><th>" + XD.util.escapeHtml(r[0]) + "</th><td>" +
         XD.util.escapeHtml(String(r[1])) + "</td></tr>";
     }).join("") + "</table>" +
-      '<p class="xd-about-note">插件形态：下载 <b>XDrive Server</b>（plugins.xiaochengxu.dev 的 xdrive-server 页），' +
-      '用 <code>-web</code> 指向前端目录后打开 <code>127.0.0.1:13002</code>（本机 http）。' +
-      '这里填的是「不带 /api 的服务器地址」，保存后本页会用 <code>&lt;地址&gt;/api</code> 访问。</p>' +
+      '<p class="xd-about-note">本机服务由 <b>XShell</b> 托管：在 XShell 里打开本应用，点登录页的「启用本机服务」即可'
+      + '（下载、校验、启动都由壳负责，端口也由壳分配）。下面只是高级用法：手动填写另一个后端地址（例如本地调试的 '
+      + '<code>127.0.0.1:8791</code>）。</p>' +
       '<div class="xd-backend-form">' +
       '<input id="xdBackendInput" class="xui-input" type="url" spellcheck="false" ' +
       'placeholder="127.0.0.1:13002" value="' +

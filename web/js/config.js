@@ -80,8 +80,25 @@
     sidebar: "xdrive:sidebar-collapsed",
     theme: "xdrive:theme",
     installDismissed: "xdrive:pwa-dismissed",
-    apiBase: "xdrive:api-base"
+    apiBase: "xdrive:api-base",
+    token: "xdrive:token"
   };
+
+  /** 会话 token（跨站用 Bearer；同源开发可以继续用 Cookie）。 */
+  function getToken() {
+    try {
+      return global.localStorage.getItem(STORAGE.token) || "";
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function setToken(value) {
+    try {
+      if (!value) global.localStorage.removeItem(STORAGE.token);
+      else global.localStorage.setItem(STORAGE.token, String(value));
+    } catch (e) { /* 隐私模式：只本次生效 */ }
+  }
 
   XD.config = Object.freeze({
     API_BASE: resolveApiBase(),
@@ -92,6 +109,8 @@
     setApiBase: setApiBase,
     clearApiBase: function () { return setApiBase(""); },
     normalizeApiBase: normalizeBase,
+    getToken: getToken,
+    setToken: setToken,
     APP_NAME: "云匣 XDrive",
     APP_VERSION: "0.1.0",
 

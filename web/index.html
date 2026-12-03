@@ -32,17 +32,30 @@
             <p class="xd-login-sub">自己的网盘 · 登录后打开你的文件</p>
           </div>
         </div>
+        <p id="loginNotice" class="xd-login-hint" hidden></p>
+        <button id="loginEnable" class="xui-btn is-primary xd-login-btn" type="button" hidden>
+          <span data-icon="download" data-icon-size="16"></span>
+          <span>启用本机服务</span>
+        </button>
         <form id="loginForm" class="xd-login-form" novalidate>
-          <label class="xui-field-label" for="loginPassword">访问密码</label>
+          <label class="xui-field-label" for="loginPassword" id="loginPasswordLabel">访问密码</label>
           <div class="xui-input-wrap has-icon">
             <span class="xui-input-icon" data-icon="lock" data-icon-size="16"></span>
             <input id="loginPassword" class="xui-input" type="password" name="password"
                    autocomplete="current-password" placeholder="输入访问密码" required>
           </div>
+          <div id="loginConfirmWrap" hidden>
+            <label class="xui-field-label" for="loginConfirm">再输一次</label>
+            <div class="xui-input-wrap has-icon">
+              <span class="xui-input-icon" data-icon="lock" data-icon-size="16"></span>
+              <input id="loginConfirm" class="xui-input" type="password"
+                     autocomplete="new-password" placeholder="确认访问密码">
+            </div>
+          </div>
           <p id="loginError" class="xd-login-error" role="alert" hidden></p>
           <button id="loginSubmit" class="xui-btn is-primary xd-login-btn" type="submit">
             <span data-icon="arrowRight" data-icon-size="16"></span>
-            <span>进入云匣</span>
+            <span id="loginSubmitText">进入云匣</span>
           </button>
         </form>
         <p id="loginHint" class="xd-login-hint" hidden>
@@ -302,6 +315,7 @@
   <script src="js/state.js"></script>
   <script src="js/selection.js"></script>
   <script src="js/host.js"></script>
+<script src="js/service.js"></script>
   <script src="js/fileicons.js"></script>
   <script src="js/listview.js"></script>
   <script src="js/gridview.js"></script>
