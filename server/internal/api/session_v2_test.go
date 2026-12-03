@@ -153,6 +153,25 @@ func TestSignedLinkDownload(t *testing.T) {
 	if resp.StatusCode != http.StatusOK || string(body) != "hello-signature" {
 		t.Fatalf("带会话下载失败 status=%d body=%q", resp.StatusCode, body)
 	}
+
+	// 签名 URL 也要支持 Range（<video> 拖进度；跨站同样走这条）
+	req, _ := http.NewRequest(http.MethodGet, a.srv.URL+link, nil)
+	req.Header.Set("Range", "bytes=0-4")
+	rr, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("range 请求失败: %v", err)
+	}
+	part, _ := io.ReadAll(rr.Body)
+	rr.Body.Close()
+	if rr.StatusCode != http.StatusPartialContent {
+		t.Fatalf("签名 Range 应 206，得到 %d", rr.StatusCode)
+	}
+	if string(part) != "hello" {
+		t.Fatalf("Range 内容不对：%q", part)
+	}
+	if cr := rr.Header.Get("Content-Range"); !strings.HasPrefix(cr, "bytes 0-4/") {
+		t.Fatalf("Content-Range 不对：%q", cr)
+	}
 }
 
 // CORS：只放行配置里的应用源；预检要允许 Authorization / PUT。
