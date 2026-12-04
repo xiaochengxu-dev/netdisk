@@ -53,6 +53,11 @@ docs/              架构、API、插件形态、XShell 本地应用协议
 - **XShell 里页面下载会被拦截**：检测到 `window.XSHELL` 时批量下载走 `net.download` + 短签名 URL，否则走 `fetch` 流。
 - **跨站不能用 Cookie**：`netdisk… → svc.localhost` 用 Bearer token；`<video>/<img>/<iframe>` 带不了 header，
   必须走 `GET /api/link` 的短签名 URL。
+- **应用图标只有一份源**：`web/icons/favicon.svg`（32 网格 / 圆角 7 / 实色 `#FF7A45` / 墨 `#14161A`），
+  `tools/gen-icons.ps1` 从同一套几何出 `icon-192` / `icon-512` / `icon-maskable-512`——**别手改 PNG**，
+  重跑一次就覆盖。图形用深墨不用白：白在品牌橙上只有 2.0:1，墨色是 6.4:1（2026-12-04 从白描边改的，
+  四个应用里只有云匣这么画过）。门户卡片 `www/assets/icons/netdisk.png` 是 `web/icons/icon-512.png` 的
+  同一字节拷贝，改图标要一起换（跨仓清单见根仓 `AGENTS.md` §3）。
 
 ## 4. 发布
 

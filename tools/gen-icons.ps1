@@ -1,7 +1,8 @@
 # 从 icons/favicon.svg 的同一套几何生成 PNG 图标（GDI+，零依赖）。
 #
 # 几何口径（32 网格，与 favicon.svg 一致）：
-#   圆角底板 r=7，生态品牌色 #FF7A45（与 XNote / XPlayer / XUI 一致）；匣盖 / 匣身描边 2.2；锁扣实心。
+#   圆角底板 r=7，生态品牌色 #FF7A45（与 XNote / XPlayer / XUI / XShell 一致）；匣盖 / 匣身描边 2.2；
+#   锁扣实心。图形用深墨 #14161A —— 白色在品牌橙上只有 2.0:1，比墨色（6.4:1）弱一档。
 #   maskable 版本把图形缩到 60% 居中、底板铺满全幅（避免被系统裁掉）。
 #
 # 用法：
@@ -22,7 +23,7 @@ if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Path $OutDir -Forc
 
 $cTop = [System.Drawing.ColorTranslator]::FromHtml("#FF7A45")
 $cBottom = [System.Drawing.ColorTranslator]::FromHtml("#FF7A45")
-$white = [System.Drawing.Color]::White
+$ink = [System.Drawing.ColorTranslator]::FromHtml("#14161A")
 
 function New-RoundedPath {
   param([single]$X, [single]$Y, [single]$W, [single]$H, [single]$R)
@@ -66,7 +67,7 @@ function New-IconBitmap {
   $bgPath.Dispose()
 
   $stroke = [single](2.2 * $S)
-  $pen = [System.Drawing.Pen]::new($white, $stroke)
+  $pen = [System.Drawing.Pen]::new($ink, $stroke)
   $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
   $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
   $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
@@ -96,7 +97,7 @@ function New-IconBitmap {
   # 锁扣
   $lockPath = New-RoundedPath -X ([single]($O + 13.2 * $S)) -Y ([single]($O + 18.2 * $S)) `
     -W ([single](5.6 * $S)) -H ([single](4.2 * $S)) -R ([single](1.0 * $S))
-  $lockBrush = [System.Drawing.SolidBrush]::new($white)
+  $lockBrush = [System.Drawing.SolidBrush]::new($ink)
   $g.FillPath($lockBrush, $lockPath)
   $lockBrush.Dispose()
   $lockPath.Dispose()
