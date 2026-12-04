@@ -57,7 +57,8 @@ docs/              架构、API、插件形态、XShell 本地应用协议
   `tools/gen-icons.ps1` 从同一套几何出 `icon-192` / `icon-512` / `icon-maskable-512`——**别手改 PNG**，
   重跑一次就覆盖。图形用深墨不用白：白在品牌橙上只有 2.0:1，墨色是 6.4:1（2026-12-04 从白描边改的，
   四个应用里只有云匣这么画过）。门户卡片 `www/assets/icons/netdisk.png` 是 `web/icons/icon-512.png` 的
-  同一字节拷贝，改图标要一起换（跨仓清单见根仓 `AGENTS.md` §3）。
+  同一字节拷贝，改图标要一起换（跨仓清单见根仓 `AGENTS.md` §3）。口径、居中阈值与反例见
+  `.github/docs/icon-spec.md`；改完在根仓跑 `node tools/icon-check.mjs`。
 
 ## 4. 发布
 

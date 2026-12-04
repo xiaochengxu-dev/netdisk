@@ -73,15 +73,16 @@ function New-IconBitmap {
   $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
   $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
 
-  # 匣盖（圆角描边矩形）
-  $lid = New-RoundedPath -X ([single]($O + 6.0 * $S)) -Y ([single]($O + 9.5 * $S)) `
+  # 匣盖（圆角描边矩形）。整组图形相对原稿上移 2.0：原稿外接框中心在 y=18.0，
+  # 比画布中心低 2 个单位（一排图标里明显往下掉）。口径见 .github/docs/icon-spec.md
+  $lid = New-RoundedPath -X ([single]($O + 6.0 * $S)) -Y ([single]($O + 7.5 * $S)) `
     -W ([single](20 * $S)) -H ([single](5.6 * $S)) -R ([single](1.8 * $S))
   $g.DrawPath($pen, $lid)
   $lid.Dispose()
 
   # 匣身（三边描边：左右 + 圆角底）
-  $bodyTop = [single]($O + 15.2 * $S)
-  $bodyBottom = [single]($O + 26.6 * $S)
+  $bodyTop = [single]($O + 13.2 * $S)
+  $bodyBottom = [single]($O + 24.6 * $S)
   $bodyLeft = [single]($O + 7.7 * $S)
   $bodyRight = [single]($O + 24.3 * $S)
   $corner = [single](2.0 * $S)
@@ -96,7 +97,7 @@ function New-IconBitmap {
   $pen.Dispose()
 
   # 锁扣
-  $lockPath = New-RoundedPath -X ([single]($O + 13.2 * $S)) -Y ([single]($O + 18.2 * $S)) `
+  $lockPath = New-RoundedPath -X ([single]($O + 13.2 * $S)) -Y ([single]($O + 16.2 * $S)) `
     -W ([single](5.6 * $S)) -H ([single](4.2 * $S)) -R ([single](1.0 * $S))
   $lockBrush = [System.Drawing.SolidBrush]::new($ink)
   $g.FillPath($lockBrush, $lockPath)
