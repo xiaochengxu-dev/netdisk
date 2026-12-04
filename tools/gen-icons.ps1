@@ -1,8 +1,9 @@
 # 从 icons/favicon.svg 的同一套几何生成 PNG 图标（GDI+，零依赖）。
 #
 # 几何口径（32 网格，与 favicon.svg 一致）：
-#   圆角底板 r=7，生态品牌色 #FF7A45（与 XNote / XPlayer / XUI / XShell 一致）；匣盖 / 匣身描边 2.2；
-#   锁扣实心。图形用深墨 #14161A —— 白色在品牌橙上只有 2.0:1，比墨色（6.4:1）弱一档。
+#   圆角底板 r=7，生态品牌色 #FF7A45（与 XNote / XPlayer / XUI / XShell 一致）；匣盖 / 匣身描边 2.6；
+#   锁扣实心。图形用深墨 #14161A —— 白色在品牌橙上只有 2.0:1，比墨色（6.4:1）弱一档；
+#   笔画 2.6 ≈ 音匣的等效笔画（1.9/24 = 2.53），2.2 在 56px 下比邻居轻。
 #   maskable 版本把图形缩到 60% 居中、底板铺满全幅（避免被系统裁掉）。
 #
 # 用法：
@@ -66,7 +67,7 @@ function New-IconBitmap {
   $brush.Dispose()
   $bgPath.Dispose()
 
-  $stroke = [single](2.2 * $S)
+  $stroke = [single](2.6 * $S)
   $pen = [System.Drawing.Pen]::new($ink, $stroke)
   $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
   $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round

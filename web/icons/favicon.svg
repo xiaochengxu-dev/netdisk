@@ -1,14 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="云匣 XDrive">
   <title>云匣 XDrive</title>
   <!-- 家族口径（与墨匣 / 音匣 / XUI / XShell 同一套）：32 网格、圆角 7、实色 #FF7A45、
-       深墨 #14161A 单色图形、笔画 2.2 + 圆头端点。此前是白色描边：白在品牌橙上只有 2.0:1，
-       比墨色（6.4:1）弱一档，四个应用里只有它这么画。 -->
+       深墨 #14161A 单色图形、圆头端点。此前是白色描边：白在品牌橙上只有 2.0:1，
+       比墨色（6.4:1）弱一档，四个应用里只有它这么画。笔画 2.6 ≈ 音匣换算到 32 网格的
+       等效笔画（1.9/24 = 2.53），2.2 在 56px 下比邻居轻。 -->
   <rect width="32" height="32" rx="7" fill="#FF7A45"/>
   <!-- 匣盖 -->
-  <rect x="6" y="9.5" width="20" height="5.6" rx="1.8" fill="none" stroke="#14161A" stroke-width="2.2"/>
+  <rect x="6" y="9.5" width="20" height="5.6" rx="1.8" fill="none" stroke="#14161A" stroke-width="2.6"/>
   <!-- 匣身 -->
   <path d="M7.7 15.2v9.4a2 2 0 0 0 2 2h12.6a2 2 0 0 0 2-2v-9.4"
-        fill="none" stroke="#14161A" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+        fill="none" stroke="#14161A" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
   <!-- 锁扣 -->
   <rect x="13.2" y="18.2" width="5.6" height="4.2" rx="1" fill="#14161A"/>
 </svg>
