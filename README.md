@@ -1,6 +1,6 @@
 # 云匣 XDrive
 
-> 个人网盘：**类 Windows 资源管理器的网页端** + 由 **XShell 托管的本机服务端**（本地磁盘 / SeaweedFS / 腾讯云 COS）。
+> 个人网盘：**类 Windows 资源管理器的网页端** + 由 **XShell 托管的专有插件（带本机进程）** 提供后端（本地磁盘 / SeaweedFS / 腾讯云 COS）。
 > 零构建纯静态前端 + 纯 stdlib Go 后端；站点只发静态资源，后端插件由壳按 manifest 声明下载、校验、启动。
 >
 > **2026-12-03 起**：站点是**纯静态**的（没有 `/api`）；后端是 XShell 按 `x_shell.svc` 声明托管的本机插件。
@@ -104,8 +104,8 @@ tools/           本地服务、门禁、mock API、部署兜底
 ## 在 XShell 里装
 
 1. XShell 面板 → 安装应用 → `https://netdisk.xiaochengxu.dev/` → 批准
-   `net.download`、`fs.dir.request`、`svc.local`（最后一项会单独红字说明：允许在本机运行本应用声明的服务）。
-2. 登录页点「启用本机服务」→ 壳下载插件并校验 sha256 → 原生确认框显示完整命令行 → 启动。
+   `net.download`、`fs.dir.request`、`svc.local`（最后一项会单独红字说明：允许在本机运行本应用的专有插件）。
+2. 登录页点「启用插件」→ 壳下载插件并校验 sha256 → 原生确认框显示完整命令行 → 启动。
 3. 设置访问密码 → 进入；之后每次打开应用，壳按 `startOnOpen` 自动拉起插件（关窗即停）。
 
 - **卸载 ≠ 删文件**：壳卸载只清本机（权限、保存目录授权、Cookie/localStorage、WebView2 分区），

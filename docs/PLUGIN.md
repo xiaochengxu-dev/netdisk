@@ -1,7 +1,7 @@
-# 插件形态（XShell 托管的本机服务）
+# 插件形态（专有插件 · 带本机进程）
 
-> 最后核对：2026-12-03。来源：`xshell/docs/xshell-v0.5-本机服务直连.md`、本仓 `docs/API.md` v1.2。
-> 一句话：**站点是纯静态的；后端是 XShell 按 manifest 声明下载、校验、启动的本机插件**，
+> 最后核对：2026-12-03。来源：`xshell/docs/插件开发指南.md`（词汇）、`xshell/docs/xshell-v0.5-本机服务直连.md`、本仓 `docs/API.md` v1.2。
+> 一句话：**站点是纯静态的；后端是 XShell 按 manifest 声明下载、校验、启动的专有插件（带本机进程）**，
 > 页面经 `https://svc.localhost/xdrive/api` 直连（壳流式转发，不缓冲大文件）。
 
 ## 为什么不是「云端页面 + 本机 API」
@@ -16,7 +16,7 @@
 ## 安装与使用（真实路径）
 
 1. 在 XShell 里装 `https://netdisk.xiaochengxu.dev/`（manifest 声明 `net.download`、`fs.dir.request`、`svc.local`）。
-2. 登录页显示「启用本机服务」→ 壳按 manifest 的 `x_shell.svc` 声明下载插件
+2. 登录页显示「启用插件」→ 壳按 manifest 的 `x_shell.svc` 声明下载插件
    （`/plugin/xdrive-server.exe`，sha256 在 manifest 里）、显示完整命令行让你确认、然后启动。
 3. 页面自动切到 `https://svc.localhost/xdrive/api`；首启走 `POST /api/setup` 设访问密码，
    之后用 Bearer token（跨站不依赖 Cookie）。

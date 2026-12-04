@@ -84,7 +84,7 @@
   /* ---------------- 安装 / 启停（壳的 svc.*） ---------------- */
 
   function install() {
-    if (!supported()) return Promise.reject(new Error("当前 XShell 版本不支持本机扩展（需要 v0.4+）"));
+    if (!supported()) return Promise.reject(new Error("当前 XShell 版本不支持插件（本机进程）（需要 v0.4+）"));
     return XD.host.call("svc.install", {
       id: SERVICE_ID,
       args: SERVICE_ARGS,
@@ -98,7 +98,7 @@
   }
 
   function start() {
-    if (!supported()) return Promise.reject(new Error("当前 XShell 版本不支持本机扩展"));
+    if (!supported()) return Promise.reject(new Error("当前 XShell 版本不支持插件（本机进程）"));
     if (!state.exe) return Promise.reject(new Error("先安装本机缓存程序"));
     return XD.host.call("svc.start", {
       id: SERVICE_ID,
@@ -240,7 +240,7 @@
       var installed = !!state.exe;
       var running = !!(health && health.ok);
       var rows = [
-        ["能力", supported() ? "XShell 支持本机扩展（svc.*）" : "当前壳不支持（需要 v0.4+）"],
+        ["能力", supported() ? "XShell 支持插件（本机进程）（svc.*）" : "当前壳不支持（需要 v0.4+）"],
         ["状态", running ? "运行中" : installed ? "已安装，未启动" : "未安装"],
         ["缓存位置", state.exe ? "由扩展自己管理（LOCALAPPDATA）" : "—"],
         ["缓存内容", health ? health.entries + " 项 / " + humanBytes(health.bytes) + "（上限 " + humanBytes(health.maxBytes) + "）" : "—"]

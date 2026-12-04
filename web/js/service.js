@@ -1,4 +1,4 @@
-/* XShell 托管的本机服务（bridge 0.5）：svc.list / install / start / stop。
+/* XShell 托管的专有插件（bridge 0.5）：svc.list / install / start / stop。
  *
  * 页面只认逻辑地址 `https://svc.localhost/xdrive`；端口由壳分配、永不出现。
  * 没有壳（浏览器）或壳不认识 svc.list（< 0.5）时，supported() 为假，界面必须明说
@@ -51,7 +51,7 @@
   /** 确保可用：已装就启动，未装先下载确认再启动。返回 baseUrl。 */
   function ensure() {
     return find().then(function (svc) {
-      if (!svc) throw new Error("当前 XShell 不认识这个本机服务声明（需要 v0.5+）");
+      if (!svc) throw new Error("当前 XShell 不认识这个专有插件声明（需要 v0.5+）");
       var ready = svc.installed ? Promise.resolve() : install();
       return ready.then(start);
     });

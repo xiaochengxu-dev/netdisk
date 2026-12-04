@@ -135,7 +135,7 @@
    * 3. 登录
    * ========================================================================== */
 
-  /** 登录页的四种形态：login（普通）/ setup（首启设密码）/ enable（启用本机服务）/ blocked（浏览器/旧壳）。 */
+  /** 登录页的四种形态：login（普通）/ setup（首启设密码）/ enable（启用插件）/ blocked（浏览器/旧壳）。 */
   var loginMode = "login";
 
   /** 只更新登录页提示，不重置表单/模式（启用进度每秒刷新用）。 */
@@ -1693,13 +1693,13 @@
   function enableErrorText(err) {
     var code = err && err.code;
     if (code === "EBUSY") return "已有一个安装在进行中，请等它结束或重开应用后再试。";
-    if (code === "ENOENT") return "插件还没有安装好，请重试「启用本机服务」。";
-    if (code === "EPERM") return "权限被拒绝：请在 XShell 面板里允许本应用运行本机服务（svc.local）后重试。";
+    if (code === "ENOENT") return "插件还没有安装好，请重试「启用插件」。";
+    if (code === "EPERM") return "权限被拒绝：请在 XShell 面板里允许本应用运行专有插件（svc.local）后重试。";
     if (code === "ELIMIT") return "插件文件超过大小限制，请检查站点发布产物。";
     return API.describe(err);
   }
 
-  /** 登录页「启用本机服务」：下载/校验（壳弹确认）→ 启动 → 切到 svc.localhost。 */
+  /** 登录页「启用插件」：下载/校验（壳弹确认）→ 启动 → 切到 svc.localhost。 */
   function bindEnable() {
     var btn = $("loginEnable");
     if (!btn) return;
@@ -1711,7 +1711,7 @@
       var t0 = Date.now();
       function progress() {
         var s = Math.max(0, Math.round((Date.now() - t0) / 1000));
-        showNotice("正在启用本机服务…已等待 " + s + " 秒。首次需下载约 10 MB（1–2 分钟），" +
+        showNotice("正在启用插件…已等待 " + s + " 秒。首次需下载约 10 MB（1–2 分钟），" +
           "出现确认框后请点「允许」。");
       }
       progress();
@@ -1890,7 +1890,7 @@
       });
     }).catch(function (err) {
       showLogin(
-        "连不上本机服务：" + API.describe(err) + "。请确认 XShell 里的本机服务已启动。",
+        "连不上插件：" + API.describe(err) + "。请确认 XShell 里的插件已启动。",
         "login"
       );
       throw err;
@@ -1912,17 +1912,17 @@
         return {
           mode: "enable",
           message: svc.installed
-            ? "本机服务已安装但未启动。"
-            : "首次使用：启用 XShell 托管的本机服务（会下载并校验插件，需要你确认一次）。"
+            ? "插件已安装但未启动。"
+            : "首次使用：启用插件（由 XShell 托管，会下载并校验，需要你确认一次）。"
         };
       }).catch(function (err) {
-        return { mode: "blocked", message: "读取本机服务状态失败：" + API.describe(err) };
+        return { mode: "blocked", message: "读取插件状态失败：" + API.describe(err) };
       });
     }
     if (XD.host && XD.host.inShell()) {
       return Promise.resolve({
         mode: "blocked",
-        message: "请升级 XShell（需要 v0.5+ 才能启用本机服务）。"
+        message: "请升级 XShell（需要 v0.5+ 才能启用插件）。"
       });
     }
     return Promise.resolve({

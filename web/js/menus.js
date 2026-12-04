@@ -300,7 +300,7 @@
       return "<tr><th>" + XD.util.escapeHtml(r[0]) + "</th><td>" +
         XD.util.escapeHtml(String(r[1])) + "</td></tr>";
     }).join("") + "</table>" +
-      '<p class="xd-about-note">本机服务由 <b>XShell</b> 托管：在 XShell 里打开本应用，点登录页的「启用本机服务」即可'
+      '<p class="xd-about-note">插件由 <b>XShell</b> 托管：在 XShell 里打开本应用，点登录页的「启用插件」即可'
       + '（下载、校验、启动都由壳负责，端口也由壳分配）。下面只是高级用法：手动填写另一个后端地址（例如本地调试的 '
       + '<code>127.0.0.1:8791</code>）。</p>' +
       '<div class="xd-backend-form">' +

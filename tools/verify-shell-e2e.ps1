@@ -1,4 +1,4 @@
-﻿# 真壳验收辅助（只读）：检查「启用本机服务」是否真的落地并跑起来。
+# 真壳验收辅助（只读）：检查「启用插件」是否真的落地并跑起来。
 #
 # 用法（PowerShell 5.1）：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify-shell-e2e.ps1
@@ -90,7 +90,7 @@ foreach ($a in @($state.approvals)) {
   if ($a.app_id -eq $state.app_id -and $a.service_id -eq $ServiceId) { $approval = $a }
 }
 if ($null -eq $approval) {
-  Wait '还没有 svc 安装审批（页面里点「启用本机服务」并在壳的确认框确认）'
+  Wait '还没有 svc 安装审批（页面里点「启用插件」并在壳的确认框确认）'
 } else {
   Ok "svc_approvals 已记录（$($approval.spec_hash.Substring(0,12))…）"
 }
@@ -113,7 +113,7 @@ $procs = @(Get-Process xdrive -ErrorAction SilentlyContinue | Where-Object {
   $_.Path -and $_.Path.StartsWith($DataRoot, [StringComparison]::OrdinalIgnoreCase)
 })
 if (-not $procs) {
-  Wait '服务没有在跑（先打开应用，或点页面的「启用本机服务」）'
+  Wait '插件没有在跑（先打开应用，或点页面的「启用插件」）'
 } else {
   Ok "服务进程在跑（pid=$($procs[0].Id)）"
   $ports = @()

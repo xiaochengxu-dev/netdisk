@@ -1,10 +1,10 @@
 # 云匣 XDrive · 架构与决策
 
-> 最后核对：2026-12-03。来源：`xshell/docs/xshell-v0.5-本机服务直连.md`、本仓 `docs/API.md` v1.2。
+> 最后核对：2026-12-03。来源：`xshell/docs/插件开发指南.md`（词汇）、`xshell/docs/xshell-v0.5-本机服务直连.md`、本仓 `docs/API.md` v1.2。
 > 先读这一页：只有「为什么这么定」和「东西落在哪」，接口见 [API.md](./API.md)。
 
-线上：**https://netdisk.xiaochengxu.dev**（纯静态站）。后端是 **XShell 托管的本机插件**；
-浏览器里没有 `/api` 是设计——要存取文件，必须装进 XShell 并启用本机服务。
+线上：**https://netdisk.xiaochengxu.dev**（纯静态站）。后端是 **XShell 托管的专有插件**；
+浏览器里没有 `/api` 是设计——要存取文件，必须装进 XShell 并启用插件。
 
 ---
 
@@ -39,7 +39,7 @@ xdrive-server.exe（用户本机；端口由壳分配，只绑 127.0.0.1）
 | 别人访问不到我的盘 | 页面里无鉴权模型 | 插件会话（Bearer / Cookie），`/api/*` 全鉴权 |
 | 本机磁盘 / 私有存储 | 不能 | 插件 `Driver`：`local` / `s3` |
 
-所以它是「**壳托管的本机服务**」，不是页面里跑的一段 JS；壳负责的只有传输（`svc.localhost`）与生命周期（`svc.*`）。
+所以它是「**壳托管的专有插件（带本机进程）**」，不是页面里跑的一段 JS；壳负责的只有传输（`svc.localhost`）与生命周期（`svc.*`）。
 
 ## 2. 存储：一个接口，三种后端
 
