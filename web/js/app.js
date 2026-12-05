@@ -1892,9 +1892,12 @@
         return hz;
       });
     }).catch(function (err) {
+      /* 壳里 + 应用声明了插件：与其让人对着一个连不上的登录框，不如直接给「启用插件」。
+       * 插件被停掉/需要重装（manifest 换了 sha）时就靠这个入口自愈。 */
+      var canEnable = !!(XD.service && XD.service.supported());
       showLogin(
         "连不上插件：" + API.describe(err) + "。请确认 XShell 里的插件已启动。",
-        "login"
+        canEnable ? "enable" : "login"
       );
       throw err;
     });
