@@ -117,7 +117,10 @@
       }
       return Promise.reject(unsupported(permHint("申请保存目录")));
     }
-    return call("fs.dir.request", { label: "云匣下载", mode: "rw" }).then(function (res) {
+    /* 壳的契约（docs/xshell-v0.2-能力契约.md §5.3）：`fs.dir.request` 要的是 **slug**，
+     * 壳据此在 `<DataRoot>/shared/<slug>/` 下建目录再授权；传 `label` 会被判 EINVAL
+     * （「缺少 slug」）。slug 只允许小写字母/数字/连字符。 */
+    return call("fs.dir.request", { slug: "xdrive-download", mode: "rw" }).then(function (res) {
       var id = res && (res.grant_id || res.dir || res.id);
       if (!id) throw unsupported("没有拿到保存目录");
       state.downloadDir = id;
