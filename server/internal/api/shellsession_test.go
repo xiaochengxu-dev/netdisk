@@ -61,6 +61,11 @@ func TestShellTicketRejectsTampering(t *testing.T) {
 		t.Fatal("票据 svc 不匹配时必须拒绝")
 	}
 
+	// 2b) 没配 service id（只给了公钥）→ 一律拒绝，不猜
+	if _, err := verifyShellTicket(pub, "", vectorTicket, vectorTime(30)); err == nil {
+		t.Fatal("没有 service id 时必须拒绝")
+	}
+
 	// 3) 换一把公钥（模拟别的壳实例）
 	other := ed25519.NewKeyFromSeed(make([]byte, 32)).Public().(ed25519.PublicKey)
 	if _, err := verifyShellTicket(other, "xdrive", vectorTicket, vectorTime(30)); err == nil {

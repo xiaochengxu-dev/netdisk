@@ -133,8 +133,13 @@ func New(o Options) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	svcID := strings.TrimSpace(o.Config.Auth.ShellSvcID)
+	// 两个必须成对：只有公钥没有 id 就没法校验票据里的 svc，宁可当作没配置（回落密码页），不猜。
+	if len(pub) > 0 && svcID == "" {
+		return nil, errors.New("api: 收到 XSHELL_SVC_PUBKEY 但没有 XSHELL_SVC_ID，拒绝开启壳会话")
+	}
 	s.shellPub = pub
-	s.shellSvcID = strings.TrimSpace(o.Config.Auth.ShellSvcID)
+	s.shellSvcID = svcID
 	return s, nil
 }
 

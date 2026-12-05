@@ -26,6 +26,7 @@
 2. **前端**：
    - 壳内且 `host.has("svc.list")` → 读状态 → `svc.install` / `svc.start` → API 基址取自 `baseUrl`；
    - 首启走 `POST /api/setup` 设访问密码，然后 `POST /api/login` 拿 Bearer token（跨站不靠 Cookie）；
+  若 manifest 声明了 `auth:"shell"` 且壳 ≥ 0.7，壳会代应用认证（`X-Shell-Session` 票据），这一页不会出现。
    - 预览用 `GET /api/link` 换短签名 URL；批量下载走 `net.download`（带 `Authorization`）；
    - 浏览器内（无 `window.XSHELL`）→ 明示「需要在 XShell 中使用」；
    - 旧壳（无 `svc.list`）→ 提示升级，不做降级。

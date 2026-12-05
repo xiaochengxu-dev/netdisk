@@ -91,8 +91,11 @@ func verifyShellTicket(pub ed25519.PublicKey, svcID, ticket string, now time.Tim
 	if t.V != 1 {
 		return nil, fmt.Errorf("票据版本不支持：%d", t.V)
 	}
-	if svcID != "" && t.Svc != svcID {
-		return nil, fmt.Errorf("票据不是给这个服务的（%q）", t.Svc)
+	if svcID == "" {
+		return nil, errors.New("没配置 service id，拒绝认票据")
+	}
+	if t.Svc != svcID {
+		return nil, fmt.Errorf("票据不是给这个服务的（%q，本机是 %q）", t.Svc, svcID)
 	}
 	if strings.TrimSpace(t.Origin) == "" {
 		return nil, errors.New("票据缺少 origin")
