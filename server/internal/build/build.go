@@ -15,7 +15,8 @@ var (
 	// 0.3.0：支持 XShell v0.7 的壳会话（读 XSHELL_SVC_PUBKEY 验 X-Shell-Session 票据，
 	// /api/healthz 增加 trusted，壳内不再需要访问密码）。
 	// 0.3.1：公钥与 service id 必须成对；只有公钥时拒绝开启壳会话（不猜）。
-	Version = "0.3.1"
+	// 0.3.2：/api/download 的会话判定也认壳票据（此前壳会话下下载必 401）。
+	Version = "0.3.2"
 	// BuildID 构建号，发布流水线注入；本地默认 dev。
 	BuildID = "dev"
 	// Commit 提交短哈希，发布流水线注入。

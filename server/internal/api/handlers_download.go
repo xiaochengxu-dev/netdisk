@@ -31,7 +31,14 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 
 // downloadAuthorized：有会话就过；没有会话则要求 `st`/`exp` 短签名对得上。
 // 这是唯一允许「无会话读」的路径（媒体元素带不了 Authorization）。
+//
+// 壳会话（XShell v0.7）也要放行：壳转发时会注入 X-Shell-Session，
+// 但这条路径不经过 withAuth 的会话判定，所以必须在这里单独认一次，
+// 否则壳会话下「下载到本机」会被判 401（2026-12-05 实测）。
 func (s *Server) downloadAuthorized(w http.ResponseWriter, r *http.Request, clean string) bool {
+	if s.shellSessionTrusted(r) {
+		return true
+	}
 	if token := s.sessionToken(r); token != "" {
 		if _, err := s.auth.Verify(token); err == nil {
 			return true
