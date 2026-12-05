@@ -18,6 +18,8 @@
   var statusTimer = null;
   var searchDebounced = null;
   var pendingSelect = null;
+  /** 壳会话（XShell v0.7）：healthz.trusted 之后为 true。401 只可能是瞬态，不能拿它踢用户去登录页。 */
+  var shellSessionMode = false;
 
   var RECENT_KEY = "xdrive:recent";
   var RECENT_MAX = 30;
@@ -258,6 +260,7 @@
   /** 退出登录：吊销服务端会话 + 清本机数据（缓存/最近/剪贴板），回到登录页。 */
   function logout() {
     var finish = function () {
+      shellSessionMode = false;
       if (XD.config.setToken) XD.config.setToken("");
       XD.cache.clear();
       U.storageSet(RECENT_KEY, "[]");
@@ -1821,6 +1824,9 @@
     XD.keys.init();
 
     API.onUnauthorized = function () {
+      /* 壳会话下票据由壳每次转发时注入，401 只会是插件刚重启/竞态，
+       * 不能因此把用户踢回登录页——壳里那页根本没有可用的入口。 */
+      if (shellSessionMode) return;
       if (XD.config.setToken) XD.config.setToken("");
       showLogin("会话已过期，请重新登录");
     };
@@ -1886,6 +1892,7 @@
         if (hz && hz.trusted) {
           /* 清掉可能残留的旧会话 token：壳会话下它没有意义，留着反而先撞一次 401
            * （插件优先认 Authorization，坏 token 会让第一次 /api/me 失败并闪一句「会话已过期」）。 */
+          shellSessionMode = true;
           if (XD.config.setToken) XD.config.setToken("");
           return bootstrap();
         }
