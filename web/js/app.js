@@ -1883,7 +1883,12 @@
       return API.healthz().then(function (hz) {
         /* 壳会话（XShell v0.7）：壳替本应用认证过了，不必再要访问密码。
          * 老壳/未声明 auth:"shell" 时 hz.trusted 不存在，照旧走下面的密码流程。 */
-        if (hz && hz.trusted) return bootstrap();
+        if (hz && hz.trusted) {
+          /* 清掉可能残留的旧会话 token：壳会话下它没有意义，留着反而先撞一次 401
+           * （插件优先认 Authorization，坏 token 会让第一次 /api/me 失败并闪一句「会话已过期」）。 */
+          if (XD.config.setToken) XD.config.setToken("");
+          return bootstrap();
+        }
         if (hz && hz.setupRequired) {
           showLogin("首次使用：设置一个访问密码（至少 8 位，只保存在本机）。", "setup");
         } else {
