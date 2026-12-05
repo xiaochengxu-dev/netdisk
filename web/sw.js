@@ -173,6 +173,14 @@ self.addEventListener("fetch", function (event) {
     return;
   }
 
+  /* 跨源请求一律原样放行：SW 只替「本应用自己的静态资源」做缓存。
+   * 必须挡在 isApi/isNavigation 之前——插件形态的 API 基址是
+   * `https://svc.localhost/<id>/…`，pathname 不以 `/api/` 开头，一旦被当成静态资源
+   * 走进下面的「cache-first + 离线兜底」，壳的 svc.localhost 转发就没机会接管，
+   * 页面只会收到 503「离线且没有缓存」，表现为「连不上插件：存储服务出错」。
+   * music-player 的 sw.js 同样在 fetch 开头挡了这一条。 */
+  if (url.origin !== self.location.origin) return;
+
   /* /api/ 一律直连：网盘的数据不能被缓存（会话、Range、流式 ZIP 都是） */
   if (isApi(url)) return;
 
