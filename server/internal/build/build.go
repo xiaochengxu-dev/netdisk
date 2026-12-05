@@ -12,7 +12,9 @@ package build
 
 var (
 	// Version 语义版本号。
-	Version = "0.2.0"
+	// 0.3.0：支持 XShell v0.7 的壳会话（读 XSHELL_SVC_PUBKEY 验 X-Shell-Session 票据，
+	// /api/healthz 增加 trusted，壳内不再需要访问密码）。
+	Version = "0.3.0"
 	// BuildID 构建号，发布流水线注入；本地默认 dev。
 	BuildID = "dev"
 	// Commit 提交短哈希，发布流水线注入。

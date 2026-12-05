@@ -57,6 +57,11 @@ type AuthConfig struct {
 	PasswordSHA256  string `json:"password_sha256"`
 	SessionSecret   string `json:"session_secret"`
 	SessionTTLHours int    `json:"session_ttl_hours"`
+	// 壳会话（XShell v0.7）：壳每次启动生成临时 Ed25519 密钥对，用环境变量
+	// XSHELL_SVC_PUBKEY / XSHELL_SVC_ID 交给本进程。两者都在 = 认壳转发的 X-Shell-Session 票据，
+	// 用户不必再设访问密码（见 xshell docs/xshell-v0.7-插件会话.md）。
+	ShellPubKey string `json:"shell_pubkey"`
+	ShellSvcID  string `json:"shell_svc_id"`
 }
 
 // LimitsConfig 是限额配置。
@@ -255,6 +260,9 @@ func applyEnv(cfg *Config) {
 	setStr("XDRIVE_S3_SECRET_KEY", &cfg.S3.SecretKey)
 	setStr("XDRIVE_PASSWORD_SHA256", &cfg.Auth.PasswordSHA256)
 	setStr("XDRIVE_SESSION_SECRET", &cfg.Auth.SessionSecret)
+	// 壳会话（XShell v0.7）：由壳在启动子进程时注入，公钥不是秘密（私钥只在壳内存）。
+	setStr("XSHELL_SVC_PUBKEY", &cfg.Auth.ShellPubKey)
+	setStr("XSHELL_SVC_ID", &cfg.Auth.ShellSvcID)
 	setStr("XDRIVE_LOG_LEVEL", &cfg.Log.Level)
 	setStr("XDRIVE_STATE_DIR", &cfg.State.Dir)
 

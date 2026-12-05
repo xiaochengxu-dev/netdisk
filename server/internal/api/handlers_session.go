@@ -146,12 +146,15 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 // handleHealthz 实现 GET /api/healthz（无需会话）。
 // buildId 由发布流水线 -ldflags 注入；`setupRequired` 告诉壳/前端是否先走 setup。
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	// 壳会话（XShell v0.7）：本请求经壳认证时，页面不该再被要求设密码/登录。
+	trusted := s.shellSessionTrusted(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":            true,
 		"driver":        s.drv.Name(),
 		"version":       s.version,
 		"buildId":       s.buildID,
 		"uptimeS":       int64(s.now().Sub(s.started).Seconds()),
-		"setupRequired": !s.auth.HasPassword(),
+		"setupRequired": !s.auth.HasPassword() && !trusted,
+		"trusted":       trusted,
 	})
 }

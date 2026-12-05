@@ -8,6 +8,7 @@
 package api
 
 import (
+	"crypto/ed25519"
 	"errors"
 	"io"
 	"log"
@@ -64,6 +65,10 @@ type Server struct {
 	webDir string
 	// setup 成功后落盘（nil = 只留在内存，测试用）。
 	persistPassword func(string) error
+
+	// 壳会话（XShell v0.7）：非空 = 认壳转发的 X-Shell-Session 票据。
+	shellPub   ed25519.PublicKey
+	shellSvcID string
 }
 
 // New 组装服务；Uploads/Shares 为 nil 时按 config 自动创建。
@@ -123,6 +128,13 @@ func New(o Options) (*Server, error) {
 
 		persistPassword: o.PersistPassword,
 	}
+	// 壳会话：环境变量给了公钥就打开；格式不对直接报错（插件启动失败比静默回落密码更显眼）。
+	pub, err := decodeShellPubKey(o.Config.Auth.ShellPubKey)
+	if err != nil {
+		return nil, err
+	}
+	s.shellPub = pub
+	s.shellSvcID = strings.TrimSpace(o.Config.Auth.ShellSvcID)
 	return s, nil
 }
 
@@ -309,6 +321,11 @@ func (s *Server) withAuth(next http.Handler) http.Handler {
 		}
 		// 短签名下载：无会话也能进 handler（由 handler 校验路径 + 过期）。
 		if signedDownloadRequest(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// 壳会话（XShell v0.7）：本 App 经壳转发来的请求，票据验签通过即视为已登录。
+		if s.shellSessionTrusted(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

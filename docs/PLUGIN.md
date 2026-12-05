@@ -18,8 +18,9 @@
 1. 在 XShell 里装 `https://netdisk.xiaochengxu.dev/`（manifest 声明 `net.download`、`fs.dir.request`、`svc.local`）。
 2. 登录页显示「启用插件」→ 壳按 manifest 的 `x_shell.svc` 声明下载插件
    （`/plugin/xdrive-server.exe`，sha256 在 manifest 里）、显示完整命令行让你确认、然后启动。
-3. 页面自动切到 `https://svc.localhost/xdrive/api`；首启走 `POST /api/setup` 设访问密码，
-   之后用 Bearer token（跨站不依赖 Cookie）。
+3. 页面自动切到 `https://svc.localhost/xdrive/api`；manifest 声明了 `auth:"shell"` 时，XShell ≥ 0.7
+   会给插件 `XSHELL_SVC_PUBKEY` 并注入 `X-Shell-Session` 票据，**首启不需要设密码**（`healthz.trusted:true`
+   直接进主界面）；老壳/未声明时回落 `POST /api/setup` 设一次访问密码，之后用 Bearer token。
 4. 关掉应用窗口 → 壳收掉插件进程（Windows Job 兜底）；下次打开自动拉起（`startOnOpen`）。
 
 ## 发布

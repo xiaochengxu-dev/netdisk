@@ -52,6 +52,7 @@
 | 首启 | 没有 `config.json` 也能启动：自举会话密钥到 `<data>/state/`，`GET /api/healthz` 返回 `setupRequired: true` |
 | 设密码 | `POST /api/setup {password}`，**只在未设置密码时可调用一次**，之后返回 `403 EFORBIDDEN`；同 IP 5 次/5 分钟 |
 | 会话 | 跨站（`netdisk.xiaochengxu.dev → svc.localhost`）不依赖 Cookie，用 **Bearer**；同源（本地 dev / 插件自带前端）仍发 `xd_sid` Cookie |
+| 壳会话 | XShell ≥ 0.7 且 manifest 声明 `auth:"shell"` 时，壳给本进程环境变量 `XSHELL_SVC_PUBKEY` / `XSHELL_SVC_ID`，并在转发时注入 `X-Shell-Session`（Ed25519 票据，TTL 60s）。验签通过即视为该 App 的已认证请求，**用户不必设访问密码**；`/api/healthz` 返回 `trusted:true` 且 `setupRequired:false`。老壳/未声明时这两个字段不存在，一切照旧 |
 | CORS | 只放行启动参数 `-app-origin` 指定的源；`Access-Control-Allow-Headers: Authorization, Content-Type, X-XD-Request`；暴露 `Content-Range` / `Content-Disposition` / `ETag` / `Accept-Ranges`；预检 `OPTIONS` 一律放行到路由 |
 | 媒体 | `<video>` / `<img>` / `<iframe>` 带不了 `Authorization`，用 `GET /api/link` 换短签名 URL（§5.1） |
 | 凭据 | 密码哈希、会话密钥、存储 AK/SK 只在本机；日志不打印 query、body、token |
@@ -100,9 +101,11 @@
 
 ### `POST /api/logout` → `{ "ok": true }`（吊销 token + 清 Cookie）
 ### `GET /api/me` → `{ "user":"owner", "driver":"local|s3", "root":"/", "shell":false }`
-### `GET /api/healthz` → `{ "ok":true, "driver":"local", "version":"0.1.0", "buildId":"dev",
-                           "uptimeS":123, "setupRequired":false }`
+### `GET /api/healthz` → `{ "ok":true, "driver":"local", "version":"0.3.0", "buildId":"dev",
+                           "uptimeS":123, "setupRequired":false, "trusted":false }`
 - 唯一无需鉴权的端点，壳用它做启动健康检查；`setupRequired` 告诉前端是否先走 setup。
+- `trusted`（v0.3.0 起）：本次请求是否带着有效的 `X-Shell-Session` 壳票据。`trusted:true` 时
+  `setupRequired` 恒为 `false`，前端据此**直接进主界面**、不弹登录/设密码页。
 
 ---
 

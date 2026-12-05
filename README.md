@@ -31,7 +31,7 @@
 | 部分类型预览 | 图片（缩放/旋转）、视频/音频（Range 拖动）、PDF、文本/代码、Markdown |
 | 断网也能看目录 | 最近浏览过的目录列表落 localStorage，离线/连不上服务器时**只读**打开并显示缓存时间 |
 | 账户与本机 | 右上角「⋯」：退出登录、清空本机缓存、关于（版本/存储后端/构建号/缓存条数） |
-| 首启即用 | 没有 `config.json` 也能起：壳启动插件 → 页面设一次访问密码（`POST /api/setup`）→ Bearer 会话 |
+| 首启即用 | 没有 `config.json` 也能起：壳启动插件 → 壳内**免密直接进**（XShell ≥ 0.7，manifest 声明 `auth:"shell"`）→ Bearer 会话；老壳回落「设一次访问密码」 |
 | 三后端一个接口 | `Driver`：`local`（磁盘）/ `s3`（SeaweedFS、COS 同一实现，差别只在 endpoint/region/path_style） |
 | 安全 | 密码哈希/会话密钥/存储凭据只在本机；`/api/*` 全鉴权、Bearer/Cookie 双认、路径逃逸拦截、ZIP 条目防穿越 |
 
@@ -66,6 +66,8 @@ go -C server run ./cmd/xdrive -config ../deploy/xdrive/config.dev.json -web ../w
 
 首次跑没有密码时：`/api/healthz` 报 `setupRequired: true`，页面会让你设一次访问密码，
 哈希落在 `<state>/auth.json`（0600）。临时调试也可以设环境变量 `XDRIVE_PASSWORD`（每次启动都要带，不写盘）。
+在 XShell 里（插件形态 + manifest 声明 `auth:"shell"`）则不需要密码：壳用 `XSHELL_SVC_PUBKEY` 交付公钥、
+转发时注入 `X-Shell-Session` 票据，`healthz.trusted:true` 直接进主界面。
 
 **前后端分开跑（调试用）**：
 
