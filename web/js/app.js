@@ -1872,6 +1872,18 @@
     });
   }
 
+  /**
+   * 壳里开窗时插件才刚被壳拉起（startOnOpen），前几秒 healthz 必然失败。
+   * 给它几次重试的机会，别立刻把「连不上插件」怼到用户脸上让他去点「启用插件」。
+   */
+  function healthzWithRetry(left) {
+    return API.healthz().catch(function (err) {
+      if (left <= 0) throw err;
+      return new Promise(function (resolve) { global.setTimeout(resolve, 900); })
+        .then(function () { return healthzWithRetry(left - 1); });
+    });
+  }
+
   /** 已存 token 就直接进；否则探 `/api/healthz`：未设密码 → setup，否则登录表单。 */
   function startSession() {
     var hasToken = !!(XD.config.getToken && XD.config.getToken());
@@ -1886,7 +1898,9 @@
       : Promise.resolve(false);
     return reuse.then(function (ok) {
       if (ok) return bootstrap();
-      return API.healthz().then(function (hz) {
+      // 壳里刚开窗时插件还在启动：给几次重试（纯浏览器/无壳不重试，失败就直接说）。
+      var retries = XD.service && XD.service.supported() ? 3 : 0;
+      return healthzWithRetry(retries).then(function (hz) {
         /* 壳会话（XShell v0.7）：壳替本应用认证过了，不必再要访问密码。
          * 老壳/未声明 auth:"shell" 时 hz.trusted 不存在，照旧走下面的密码流程。 */
         if (hz && hz.trusted) {
