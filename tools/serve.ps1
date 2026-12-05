@@ -1,4 +1,4 @@
-# 一键本地预览：静态站 8787 + `/api/*` 反代 8791。
+﻿# 一键本地预览：静态站 8787 + `/api/*` 反代 8791。
 #
 #   powershell -ExecutionPolicy Bypass -File tools/serve.ps1
 #   powershell -ExecutionPolicy Bypass -File tools/serve.ps1 -Proxy http://127.0.0.1:13002

@@ -1,4 +1,4 @@
-# 真壳验收辅助（只读）：检查「启用插件」是否真的落地并跑起来。
+﻿# 真壳验收辅助（只读）：检查「启用插件」是否真的落地并跑起来。
 #
 # 用法（PowerShell 5.1）：
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify-shell-e2e.ps1
@@ -92,7 +92,7 @@ foreach ($a in @($state.approvals)) {
 if ($null -eq $approval) {
   Wait '还没有 svc 安装审批（页面里点「启用插件」并在壳的确认框确认）'
 } else {
-  Ok "svc_approvals 已记录（$($approval.spec_hash.Substring(0,12))…）"
+  Ok "svc_approvals 已记录（$($approval.spec_hash.Substring(0, [Math]::Min(8, $approval.spec_hash.Length)))…）"
 }
 
 $exe = Join-Path $DataRoot ("apps\{0}\svc\{1}\{1}.exe" -f $state.app_id, $ServiceId)

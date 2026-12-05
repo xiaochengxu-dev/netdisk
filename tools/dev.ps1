@@ -1,4 +1,4 @@
-# 一键联调：示例数据 + 后端 8791 + 静态站 8787。
+﻿# 一键联调：示例数据 + 后端 8791 + 静态站 8787。
 #
 #   powershell -ExecutionPolicy Bypass -File tools/dev.ps1
 #   powershell -ExecutionPolicy Bypass -File tools/dev.ps1 -Port 8080 -ApiPort 8791

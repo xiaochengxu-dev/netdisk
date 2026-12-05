@@ -1,4 +1,4 @@
-# 从 icons/favicon.svg 的同一套几何生成 PNG 图标（GDI+，零依赖）。
+﻿# 从 icons/favicon.svg 的同一套几何生成 PNG 图标（GDI+，零依赖）。
 #
 # 几何口径（32 网格，与 favicon.svg 一致）：
 #   圆角底板 r=7，生态品牌色 #FF7A45（与 XNote / XPlayer / XUI / XShell 一致）；匣盖 / 匣身描边 2.6；
