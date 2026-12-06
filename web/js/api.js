@@ -233,6 +233,16 @@
   function healthz() {
     return request("GET", "healthz");
   }
+  /* v0.4.0 存储设置：只读写「存哪儿」，凭据由 XShell 的凭据档案注入（页面永远看不到值）。 */
+  function storage() {
+    return request("GET", "storage");
+  }
+  function saveStorage(body) {
+    return request("PUT", "storage", { body: body || {} });
+  }
+  function storageBuckets() {
+    return request("GET", "storage/buckets");
+  }
 
   /* ---------------- 浏览 ---------------- */
 
@@ -420,6 +430,9 @@
     logout: logout,
     me: me,
     healthz: healthz,
+    storage: storage,
+    saveStorage: saveStorage,
+    storageBuckets: storageBuckets,
 
     list: list,
     stat: stat,

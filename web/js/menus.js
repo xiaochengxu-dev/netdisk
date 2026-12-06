@@ -130,6 +130,114 @@
     });
   }
 
+  /* v0.4.0 存储设置：只改「存哪儿」（driver/桶/地域/endpoint）。
+   * 凭据不在这里：它由 XShell 的凭据档案在启动插件时经 stdin 注入，页面永远看不到值。 */
+  function askStorage() {
+    return Promise.all([
+      XD.api.storage().catch(function () { return {}; }),
+      XD.api.storageBuckets().catch(function () { return { buckets: [] }; })
+    ]).then(function (res) {
+      var cur = res[0] || {};
+      var buckets = (res[1] && res[1].buckets) || [];
+      var body = U.el("div", "xd-dialog-form");
+
+      var driverSel = U.el("select");
+      [["local", "本地磁盘"], ["cos", "云对象存储（COS）"]].forEach(function (o) {
+        var opt = U.el("option", null, o[1]);
+        opt.value = o[0];
+        driverSel.appendChild(opt);
+      });
+      driverSel.value = cur.driver === "local" ? "local" : "cos";
+
+      var bucketInput = U.el("input");
+      bucketInput.type = "text";
+      bucketInput.value = cur.bucket || "";
+      bucketInput.placeholder = "桶名（如 xiaochengxu-netdisk-1251407851）";
+
+      var bucketSel = U.el("select");
+      if (!buckets.length) {
+        var none = U.el("option", null, "（没有可选的桶：子账号可能没有列桶权限）");
+        none.value = "";
+        bucketSel.appendChild(none);
+        bucketSel.disabled = true;
+      } else {
+        buckets.forEach(function (b) {
+          var opt = U.el("option", null, b.name + (b.location ? " · " + b.location : ""));
+          opt.value = b.name;
+          opt.setAttribute("data-loc", b.location || "");
+          bucketSel.appendChild(opt);
+        });
+      }
+
+      var regionInput = U.el("input");
+      regionInput.type = "text";
+      regionInput.value = cur.region || "";
+      regionInput.placeholder = "地域（选桶后自动填）";
+
+      var endpointInput = U.el("input");
+      endpointInput.type = "text";
+      endpointInput.value = cur.endpoint || "";
+      endpointInput.placeholder = "留空 = 按地域自动拼（cos.<region>.myqcloud.com）";
+
+      function syncBucket(name, loc) {
+        bucketInput.value = name || bucketInput.value;
+        var r = loc || regionInput.value;
+        if (!r) return;
+        regionInput.value = r;
+        endpointInput.value = "https:" + "//cos." + r + ".myqcloud.com";
+      }
+      bucketSel.addEventListener("change", function () {
+        var o = bucketSel.options[bucketSel.selectedIndex];
+        syncBucket(bucketSel.value, o && o.getAttribute("data-loc"));
+      });
+      if (buckets.length && regionInput.value) {
+        for (var i = 0; i < bucketSel.options.length; i++) {
+          if (bucketSel.options[i].value === bucketInput.value) { bucketSel.selectedIndex = i; break; }
+        }
+      }
+
+      function field(label, el, hint) {
+        var wrap = U.el("div", "xd-dialog-field");
+        wrap.appendChild(U.el("label", "xd-dialog-label", label));
+        wrap.appendChild(el);
+        if (hint) wrap.appendChild(U.el("p", "xd-dialog-hint", hint));
+        body.appendChild(wrap);
+        return wrap;
+      }
+      field("存储", driverSel, "本地 = 数据留在本机；COS = 走对象存储（不会迁移已有文件）。");
+      if (buckets.length) field("选择桶", bucketSel, "桶来自当前凭据能列出的范围；地域自动带出。");
+      field("桶名", bucketInput, "没有可选桶时手填；建议名字 xiaochengxu-netdisk-<APPID>。");
+      field("地域", regionInput, "一般是 ap-guangzhou 这类；选桶后自动填。");
+      field("Endpoint", endpointInput, "留空则按地域自动拼（cos.<region>.myqcloud.com）。");
+      var credHint = { shell: "密钥由 XShell 注入（凭据档案）", config: "密钥来自本机 config.json",
+                       cred_target: "密钥来自 Windows 凭据管理器（旧配置）", none: "还没有可用凭据" }[cur.credMode] || "未知";
+      body.appendChild(U.el("p", "xd-dialog-hint", "当前凭据来源：" + credHint));
+
+      var settled = false;
+      function finish(value) { if (!settled) { settled = true; return value; } }
+      global.XUI.ui.dialog({
+        title: "存储设置",
+        body: body,
+        onClose: function () { finish(null); },
+        actions: [
+          { label: "取消", variant: "ghost", onClick: function () { finish(null); } },
+          { label: "恢复本地", variant: "ghost", onClick: function () {
+              return XD.api.saveStorage({ driver: "local" }).then(function () { return finish({ local: true }); });
+            } },
+          { label: "保存并重启插件", variant: "primary", onClick: function () {
+              var driver = driverSel.value;
+              return XD.api.saveStorage({
+                driver: driver,
+                bucket: bucketInput.value.trim(),
+                region: regionInput.value.trim(),
+                endpoint: endpointInput.value.trim(),
+                pathStyle: false
+              }).then(function () { return finish({ saved: true }); });
+            } }
+        ]
+      });
+    });
+  }
   /* ---------------- 属性 ---------------- */
 
   function propertyRows(entry) {
@@ -266,6 +374,29 @@
           }
         : null,
       { separator: true },
+      {
+        label: "存储设置…",
+        icon: "server",
+        onClick: function () {
+          askStorage().then(function (r) {
+            if (!r) return;
+            if (r.local) { toast("已切回本地存储（重启插件后生效）", { type: "info" }); }
+            else if (r.saved) {
+              toast("已保存；正在重启插件…", { type: "info" });
+              // 壳内：重启插件让新配置生效（页面 -> 壳能力）。
+              var h = global.XD.host;
+              if (h && h.call) {
+                h.call("svc.stop", { id: "xdrive" })
+                  .then(function () { return h.call("svc.start", { id: "xdrive" }); })
+                  .then(function () { toast("插件已重启", { type: "success" }); })
+                  .catch(function () { toast("保存成功，请点「启用插件」重启", { type: "info" }); });
+              } else {
+                toast("保存成功，请重启插件生效", { type: "info" });
+              }
+            }
+          }).catch(function (e) { toast("保存失败：" + (XD.api && XD.api.describe ? XD.api.describe(e) : e), { type: "error" }); });
+        }
+      },
       {
         label: "后端服务…",
         icon: "cloud",
@@ -595,6 +726,7 @@
   XD.menus = {
     askName: askName,
     askConflict: askConflict,
+    askStorage: askStorage,
     validateName: validateName,
     showProperties: showProperties,
     backgroundMenu: backgroundMenu,
