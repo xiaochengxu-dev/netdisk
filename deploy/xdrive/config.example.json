@@ -10,7 +10,8 @@
     "bucket": "xdrive",
     "path_style": true,
     "access_key": "<填 SeaweedFS 或 COS 的 AccessKey>",
-    "secret_key": "<填 SeaweedFS 或 COS 的 SecretKey>"
+    "secret_key": "<填 SeaweedFS 或 COS 的 SecretKey>",
+    "cred_target": "<可选：Windows 凭据管理器里通用凭据的目标名；给了它就别再填 access_key/secret_key>"
   },
   "auth": {
     "password_sha256": "<printf '%s' \"$PASS\" | sha256sum 的结果，64 位 hex>",

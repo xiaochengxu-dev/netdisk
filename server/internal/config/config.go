@@ -50,6 +50,10 @@ type S3Config struct {
 	PathStyle bool   `json:"path_style"`
 	AccessKey string `json:"access_key"`
 	SecretKey string `json:"secret_key"`
+	// CredTarget = Windows 凭据管理器里的「通用凭据」目标名（插件形态推荐）：
+	// AK/SK 不写进 config，运行时用 CredReadW 取（用户名 = SecretId，密码 = SecretKey）。
+	// 密钥不落文件、不进 argv/环境变量、不进日志；本仓也从不读 D:\xiaozhai.dev\qcloud\cred\。
+	CredTarget string `json:"cred_target"`
 }
 
 // AuthConfig 是鉴权配置。
@@ -139,6 +143,16 @@ func Load(path string) (*Config, error) {
 //   - 缺 password_sha256 → 先看 `<state>/auth.json`（setup 时写的）；还没有就空着，
 //     服务进入 setup 模式（`/api/healthz` 报 `setupRequired: true`）。
 func LoadOrBootstrap(path, dataDir, stateDir string) (*Config, error) {
+	// 插件形态：壳只传 -data / -state。允许把 config.json 放进数据目录，
+	// 这样切 COS/S3 不用改 manifest（公开的 manifest args 里永远不该出现凭据）。
+	if strings.TrimSpace(path) == "" {
+		if d := strings.TrimSpace(dataDir); d != "" {
+			candidate := filepath.Join(d, "config.json")
+			if st, err := os.Stat(candidate); err == nil && !st.IsDir() {
+				path = candidate
+			}
+		}
+	}
 	cfg, err := loadRaw(path)
 	if err != nil {
 		return nil, err
@@ -168,10 +182,81 @@ func LoadOrBootstrap(path, dataDir, stateDir string) (*Config, error) {
 			cfg.Auth.PasswordSHA256 = hash
 		}
 	}
+	// 凭据：AK/SK 没填但给了 s3.cred_target → 从系统凭据库取（不落文件、不打印）。
+	if err := cfg.resolveS3Credentials(); err != nil {
+		return nil, err
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
 	return cfg, nil
+}
+
+// readCredential 读取系统凭据；单测里替换成桩，生产走 Windows 凭据管理器。
+var readCredential = readGenericCredential
+
+// resolveS3Credentials 用 `s3.cred_target` 把 AK/SK 从 Windows 凭据管理器补进内存配置。
+//
+// 规则：
+//   - 只对 s3 系（s3 / seaweedfs / cos）生效；
+//   - AK/SK 已经写全 → 原样用，不看凭据库；
+//   - 只给了一半 + 又给了 cred_target → 视为配置打架，直接报错（不猜哪一半算数）；
+//   - 给了 cred_target 又读不到 → 明确报错，**不静默回落成空密钥**。
+func (c *Config) resolveS3Credentials() error {
+	if c.Tree() != "s3" {
+		return nil
+	}
+	if c.S3.AccessKey != "" && c.S3.SecretKey != "" {
+		return nil
+	}
+	target := strings.TrimSpace(c.S3.CredTarget)
+	if target == "" {
+		return nil // 交给 Validate 报「access_key / secret_key 必填」
+	}
+	if c.S3.AccessKey != "" || c.S3.SecretKey != "" {
+		return errors.New("config: s3.cred_target 不能和 s3.access_key / s3.secret_key 混用")
+	}
+	user, pass, err := readCredential(target)
+	if err != nil {
+		return fmt.Errorf("config: 读取系统凭据 %q 失败（Windows 凭据管理器 → 通用凭据）：%w", target, err)
+	}
+	ak, sk := splitCredential(user, pass)
+	if ak == "" || sk == "" {
+		return fmt.Errorf("config: 系统凭据 %q 里没有可用的 SecretId/SecretKey", target)
+	}
+	c.S3.AccessKey = ak
+	c.S3.SecretKey = sk
+	return nil
+}
+
+// splitCredential 容忍两种存法：
+//  1. 用户名 = SecretId、密码 = SecretKey（最常见）；
+//  2. 用户名随意、密码是 JSON（`{"SecretId":…,"SecretKey":…}` 或 snake_case）。
+func splitCredential(user, pass string) (string, string) {
+	trimmed := strings.TrimSpace(pass)
+	if strings.HasPrefix(trimmed, "{") {
+		var m map[string]any
+		if json.Unmarshal([]byte(trimmed), &m) == nil {
+			pick := func(keys ...string) string {
+				for _, want := range keys {
+					for k, v := range m {
+						if strings.EqualFold(k, want) {
+							if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
+								return strings.TrimSpace(s)
+							}
+						}
+					}
+				}
+				return ""
+			}
+			ak := pick("SecretId", "secret_id", "AccessKey", "access_key", "ak")
+			sk := pick("SecretKey", "secret_key", "sk")
+			if ak != "" && sk != "" {
+				return ak, sk
+			}
+		}
+	}
+	return strings.TrimSpace(user), trimmed
 }
 
 func loadRaw(path string) (*Config, error) {
@@ -258,6 +343,7 @@ func applyEnv(cfg *Config) {
 	setStr("XDRIVE_S3_BUCKET", &cfg.S3.Bucket)
 	setStr("XDRIVE_S3_ACCESS_KEY", &cfg.S3.AccessKey)
 	setStr("XDRIVE_S3_SECRET_KEY", &cfg.S3.SecretKey)
+	setStr("XDRIVE_S3_CRED_TARGET", &cfg.S3.CredTarget)
 	setStr("XDRIVE_PASSWORD_SHA256", &cfg.Auth.PasswordSHA256)
 	setStr("XDRIVE_SESSION_SECRET", &cfg.Auth.SessionSecret)
 	// 壳会话（XShell v0.7）：由壳在启动子进程时注入，公钥不是秘密（私钥只在壳内存）。

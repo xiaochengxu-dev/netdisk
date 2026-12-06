@@ -33,7 +33,7 @@ xdrive-server.exe（用户本机；端口由壳分配，只绑 127.0.0.1）
 | 诉求 | 页面插件能吗 | 网盘实际做法 |
 |---|---|---|
 | 拖进来一个 3 GB 文件夹 | 不能（浏览器内存） | 插件按 8 MiB 分片接收，落存储驱动 |
-| COS / SeaweedFS 凭据 | 绝不能进页面 | 只在插件本机的 config/state（0600） |
+| COS / SeaweedFS 凭据 | 绝不能进页面 | 插件本机：`config.json`（0600）内联，或只写 `s3.cred_target` 让插件用 `CredReadW` 从 Windows 凭据管理器取 |
 | 删除要进回收站、可恢复 | 不能持久 | 插件 `.trash/<ts>/` 软删 + sidecar |
 | 批量下载 100 个文件 | 不能（100 次弹窗） | 插件流式 ZIP，一次请求 |
 | 别人访问不到我的盘 | 页面里无鉴权模型 | 插件会话（Bearer / Cookie），`/api/*` 全鉴权 |
@@ -67,7 +67,8 @@ type Driver interface {
 
 - SeaweedFS 与 COS 共用同一个 `s3` 驱动：差别只在 `endpoint / region / path_style / bucket`。
 - 凭据**永远不进仓库、不进前端、不进日志**：本仓只有 `deploy/xdrive/config.example.json` 占位；
-  真值由用户在插件本机填写（或 `XDRIVE_*` 环境变量）。
+  真值由用户在插件本机填写（或 `XDRIVE_*` 环境变量），或只给 `s3.cred_target` 让插件从
+  Windows 凭据管理器取（`CredReadW`，密钥不落文件）。
   `D:\xiaozhai.dev\qcloud\cred\*` 里的凭据包装器**本仓一律不读取、不复制**。
 - 回收站软删：S3 无重命名，`Trash` 退化为「拷到 `.trash/<ts>/…` + 删源」，同驱动内完成。
 - 大文件：8 MiB 分片顺序上传，落 `.uploads/<id>.part`，`finish` 时原子 rename/put；

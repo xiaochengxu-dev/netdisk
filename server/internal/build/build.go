@@ -16,7 +16,9 @@ var (
 	// /api/healthz 增加 trusted，壳内不再需要访问密码）。
 	// 0.3.1：公钥与 service id 必须成对；只有公钥时拒绝开启壳会话（不猜）。
 	// 0.3.2：/api/download 的会话判定也认壳票据（此前壳会话下下载必 401）。
-	Version = "0.3.2"
+	// 0.3.3：插件模式读 `<data>/config.json`；S3/COS 凭据可只给 s3.cred_target，
+	// 由插件用 CredReadW 从 Windows 凭据管理器取（密钥不落文件、不进日志）。
+	Version = "0.3.3"
 	// BuildID 构建号，发布流水线注入；本地默认 dev。
 	BuildID = "dev"
 	// Commit 提交短哈希，发布流水线注入。
