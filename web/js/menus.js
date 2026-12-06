@@ -383,13 +383,16 @@
             if (r.local) { toast("已切回本地存储（重启插件后生效）", { type: "info" }); }
             else if (r.saved) {
               toast("已保存；正在重启插件…", { type: "info" });
-              // 壳内：重启插件让新配置生效（页面 -> 壳能力）。
-              var h = global.XD.host;
-              if (h && h.call) {
-                h.call("svc.stop", { id: "xdrive" })
-                  .then(function () { return h.call("svc.start", { id: "xdrive" }); })
-                  .then(function () { toast("插件已重启", { type: "success" }); })
-                  .catch(function () { toast("保存成功，请点「启用插件」重启", { type: "info" }); });
+              // 走 service.js 那套封装（它负责 svc.list/install/start/stop 与错误文案），
+              // 而不是裸调 XD.host.call —— 之前裸调没有到达壳（审计里没有 svc.stop）。
+              var svcApi = XD.service;
+              if (svcApi && svcApi.supported()) {
+                svcApi.stop()
+                  .then(function () { return svcApi.start(); })
+                  .then(function () { toast("插件已重启，新配置生效", { type: "success" }); })
+                  .catch(function (e) {
+                    toast("保存成功，但重启失败：" + (XD.api.describe ? XD.api.describe(e) : e), { type: "error" });
+                  });
               } else {
                 toast("保存成功，请重启插件生效", { type: "info" });
               }
