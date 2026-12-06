@@ -58,6 +58,16 @@
 | 凭据 | 密码哈希、会话密钥、存储 AK/SK 只在本机；日志不打印 query、body、token |
 
 
+### 存储设置（v0.4.0）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/storage` | 当前存储设置：`{driver, endpoint, region, bucket, pathStyle, credMode, configPath, configWritable}`。`credMode` ∈ `shell`/`config`/`cred_target`/`none`；**任何情况下都不返回密钥** |
+| PUT | `/api/storage` | 只改"存哪儿"：`{driver, endpoint?, region?, bucket?, pathStyle?}` → 原子写 `<data>/config.json`（旧版备份 `config.json.bak`，保留其它字段）→ `{ok, restartRequired:true}`；`driver=local` 时不需要桶/地域 |
+| GET | `/api/storage/buckets` | 用当前凭据列桶：`{buckets:[{name, location}]}`；无 ListBuckets 权限时返回 502 + 可读原因，页面回退手填 |
+
+密钥来源优先级：XShell 注入（`XSHELL_SECRET_PURPOSES` + stdin 一行 JSON）> `config.json` 内联 >
+`cred_target`（Windows 凭据管理器）。插件启动时若声明了 `secrets` 但读不到值，**不启动**（fail-closed）。
 ### Entry 结构
 
 ```json
