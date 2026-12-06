@@ -92,7 +92,10 @@ type StateConfig struct {
 
 // Config 是完整配置。
 type Config struct {
-	Addr   string       `json:"addr"`
+	// SourcePath：这份配置是从哪个文件读出来的（插件形态 = <data>/config.json）。
+	// 只用于「保存存储设置」时原子回写；空 = 还没落过盘。
+	SourcePath string `json:"-"`
+	Addr       string `json:"addr"`
 	Driver string       `json:"driver"`
 	Local  LocalConfig  `json:"local"`
 	S3     S3Config     `json:"s3"`
@@ -198,6 +201,11 @@ func LoadOrBootstrap(path, dataDir, stateDir string) (*Config, error) {
 		}
 	}
 	// 凭据：AK/SK 没填但给了 s3.cred_target → 从系统凭据库取（不落文件、不打印）。
+	// XShell v0.8：声明了 secrets 的插件由壳经 stdin 注入值（fail-closed 在壳侧）。
+	if err := ApplyXShellSecrets(cfg); err != nil {
+		return nil, err
+	}
+	cfg.SourcePath = path
 	if err := cfg.resolveS3Credentials(); err != nil {
 		return nil, err
 	}

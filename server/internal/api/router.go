@@ -182,6 +182,10 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /api/logout", s.handleLogout)
 	mux.HandleFunc("GET /api/me", s.handleMe)
 	mux.HandleFunc("GET /api/healthz", s.handleHealthz)
+	// v0.4.0：存储设置（只改"存哪儿"，凭据由 XShell 的凭据档案注入）。
+	mux.HandleFunc("GET /api/storage", s.handleStorageGet)
+	mux.HandleFunc("PUT /api/storage", s.handleStoragePut)
+	mux.HandleFunc("GET /api/storage/buckets", s.handleStorageBuckets)
 
 	// 浏览
 	mux.HandleFunc("GET /api/list", s.handleList)
