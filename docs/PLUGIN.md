@@ -32,6 +32,9 @@
 ## 首启与数据
 
 - **无 config 也能启动**：`<state>/session_secret` 自动生成（0600），密码由 setup 落 `<state>/auth.json`；
+  **状态目录跟着数据根走**：插件形态 `-data <…>/data/xdrive` → `<state>` = `<…>/data/state`
+  （旧版 ≤0.3.6 会落到 `<home>/xdrive/state`，所有 App 共用一份会话密钥/密码哈希；
+  0.3.7 起自动迁移到新位置，旧目当次启动即可删除）；
 - 数据在 `{appdata}/xdrive`（壳给每个 App 的私有目录）；插件落点和端口也由壳决定；
 - **要切 S3 / COS**：把 `config.json` 放进数据目录（`apps/<app_id>/data/xdrive/config.json`），
   插件在没有 `-config` 时会读它——**不用改 manifest**（公开的 manifest args 里永远不该出现凭据）。

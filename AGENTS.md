@@ -58,6 +58,9 @@ docs/              架构、API、插件形态、XShell 本地应用协议
   `s3.cred_target`**（Windows 凭据管理器的通用凭据目标名），密钥由插件用 `CredReadW` 取，
   不落文件、不进 argv/环境变量/日志；读不到就启动失败，不静默回落。
   **`D:\xiaozhai.dev\qcloud\cred\` 一律不读**（见 §0 红线 2）。
+- **状态目录别落到 home**：`-data` 给了数据根却没给 `-state` 时，state 必须是
+  `<dir(data)>/state`（0.3.7 起）；≤0.3.6 会甩到 `<home>/xdrive/state`，重启后所有 App
+  共用一份 `session_secret`/`auth.json`/`shares.json`（2026-12-06 实测踩到）。
 - **应用图标只有一份源**：`web/icons/favicon.svg`（32 网格 / 圆角 7 / 实色 `#FF7A45` / 墨 `#14161A`），
   `tools/gen-icons.ps1` 从同一套几何出 `icon-192` / `icon-512` / `icon-maskable-512`——**别手改 PNG**，
   重跑一次就覆盖。图形用深墨不用白：白在品牌橙上只有 2.0:1，墨色是 6.4:1（2026-12-04 从白描边改的，

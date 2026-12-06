@@ -22,7 +22,9 @@ var (
 	// 0.3.5：凭据体按裸 UTF-8 解（本机就是 36/32 字节明文）；此前误按 UTF-16 解 →
 	// COS 回 InvalidAccessKeyId。
 	// 0.3.6：`mtime` 空串 = 不知道（S3/COS 虚拟目录），不再回 1970-01-01。
-	Version = "0.3.6"
+	// 0.3.7：状态目录跟着 `-data` 走（此前落到 `<home>/xdrive/state`，所有 App 共用）；
+	// 启动时把旧位置的状态文件迁到新位置。
+	Version = "0.3.7"
 	// BuildID 构建号，发布流水线注入；本地默认 dev。
 	BuildID = "dev"
 	// Commit 提交短哈希，发布流水线注入。

@@ -162,6 +162,13 @@ func LoadOrBootstrap(path, dataDir, stateDir string) (*Config, error) {
 	}
 	if d := strings.TrimSpace(dataDir); d != "" {
 		cfg.Local.Root = d
+		// `-data` 换了数据根，但 loadRaw 里的 normalize 已把 State.Dir 定成 Default() 推导出的
+		// `<home>/xdrive/state`。这里清空让它跟着新数据根重算——否则所有 App、所有实例
+		// 会共用一份状态（会话密钥 / 密码哈希 / shares.json）。2026-12-06 实测踩到：
+		// 插件把 session_secret 写到了 `C:\Users\<user>\xdrive\state`。
+		if strings.TrimSpace(stateDir) == "" {
+			cfg.State.Dir = ""
+		}
 	}
 	if s := strings.TrimSpace(stateDir); s != "" {
 		cfg.State.Dir = s
@@ -172,6 +179,11 @@ func LoadOrBootstrap(path, dataDir, stateDir string) (*Config, error) {
 	}
 	if err := os.MkdirAll(cfg.State.Dir, 0o700); err != nil {
 		return nil, fmt.Errorf("config: 创建 state 目录失败: %v", err)
+	}
+	// 兼容 0.3.6 及更早：状态曾落在 `<home>/xdrive/state`（Default() 的推导结果）。
+	// 新目录里缺哪个就搬哪个，已有不覆盖；失败不阻断启动（大不了重新设一次密码）。
+	if legacy := legacyDefaultStateDir(); legacy != "" && legacy != cfg.State.Dir {
+		migrateStateFiles(legacy, cfg.State.Dir)
 	}
 	if strings.TrimSpace(cfg.Auth.SessionSecret) == "" {
 		secret, err := loadOrCreateSecret(cfg.State.Dir)
@@ -197,6 +209,35 @@ func LoadOrBootstrap(path, dataDir, stateDir string) (*Config, error) {
 
 // readCredential 读取系统凭据；单测里替换成桩，生产走 Windows 凭据管理器。
 var readCredential = readGenericCredential
+
+// 旧版（≤0.3.6）插件的状态落点：Default() 推导出的 `<home>/xdrive/state`。
+func legacyDefaultStateDir() string {
+	c := Default()
+	if err := c.normalize(); err != nil {
+		return ""
+	}
+	return c.State.Dir
+}
+
+// migrateStateFiles 把旧状态目录里的三个文件搬到新目录（缺哪个搬哪个，不覆盖已有）。
+// 只读旧目录、只写新目录，权限 0600；任何失败都静默（启动优先）。
+func migrateStateFiles(from, to string) {
+	for _, name := range []string{sessionSecretFile, passwordStateFile, sharesStateFile} {
+		src := filepath.Join(from, name)
+		dst := filepath.Join(to, name)
+		if _, err := os.Stat(dst); err == nil {
+			continue
+		}
+		b, err := os.ReadFile(src)
+		if err != nil {
+			continue
+		}
+		if err := os.MkdirAll(to, 0o700); err != nil {
+			return
+		}
+		_ = os.WriteFile(dst, b, 0o600)
+	}
+}
 
 // resolveS3Credentials 用 `s3.cred_target` 把 AK/SK 从 Windows 凭据管理器补进内存配置。
 //
@@ -317,6 +358,8 @@ func loadRaw(path string) (*Config, error) {
 const (
 	sessionSecretFile = "session_secret"
 	passwordStateFile = "auth.json"
+	// sharesStateFile 是分享记录（share.Store 的落点），迁移旧状态时一并搬。
+	sharesStateFile = "shares.json"
 )
 
 func loadOrCreateSecret(stateDir string) (string, error) {
