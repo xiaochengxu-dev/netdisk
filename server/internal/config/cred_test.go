@@ -18,6 +18,19 @@ func stubCred(t *testing.T, user, pass string, err error) {
 	t.Cleanup(func() { readCredential = prev })
 }
 
+// stubCredMap 按目标名返回不同凭据（模拟库里分成两条的存法）。
+func stubCredMap(t *testing.T, m map[string][2]string) {
+	t.Helper()
+	prev := readCredential
+	readCredential = func(target string) (string, string, error) {
+		if v, ok := m[target]; ok {
+			return v[0], v[1], nil
+		}
+		return "", "", errors.New("Element not found")
+	}
+	t.Cleanup(func() { readCredential = prev })
+}
+
 func writePluginConfig(t *testing.T, dir, body string) {
 	t.Helper()
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(body), 0o600); err != nil {
@@ -130,6 +143,56 @@ func TestCredTargetMixedWithInlineIsRejected(t *testing.T) {
 	_, err := LoadOrBootstrap("", data, filepath.Join(root, "state"))
 	if err == nil || !strings.Contains(err.Error(), "不能和") {
 		t.Fatalf("混用应报错：%v", err)
+	}
+}
+
+// 分开存：SecretId / SecretKey 各一条凭据（本机既有存法）。
+func TestCredSplitTargets(t *testing.T) {
+	stubCredMap(t, map[string][2]string{
+		"cos/secret-id":  {"", "AK9"},
+		"cos/secret-key": {"", "SK9"},
+	})
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writePluginConfig(t, data, `{
+		"driver":"cos",
+		"s3":{"endpoint":"https://cos.ap-guangzhou.myqcloud.com","bucket":"b-1",
+		      "cred_target":"cos/secret-id","cred_secret_target":"cos/secret-key"}
+	}`)
+	cfg, err := LoadOrBootstrap("", data, filepath.Join(root, "state"))
+	if err != nil {
+		t.Fatalf("分开存的两条凭据应通过：%v", err)
+	}
+	if cfg.S3.AccessKey != "AK9" || cfg.S3.SecretKey != "SK9" {
+		t.Fatalf("分开存的凭据没填对：%q / %q", cfg.S3.AccessKey, cfg.S3.SecretKey)
+	}
+}
+
+// 值只在用户名位时也要认（不同工具写入位置不同）。
+func TestCredValueInUsernameSlot(t *testing.T) {
+	stubCredMap(t, map[string][2]string{
+		"cos/secret-id":  {"AK7", ""},
+		"cos/secret-key": {"SK7", ""},
+	})
+	root := t.TempDir()
+	data := filepath.Join(root, "data")
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writePluginConfig(t, data, `{
+		"driver":"cos",
+		"s3":{"endpoint":"https://cos.ap-guangzhou.myqcloud.com","bucket":"b-1",
+		      "cred_target":"cos/secret-id","cred_secret_target":"cos/secret-key"}
+	}`)
+	cfg, err := LoadOrBootstrap("", data, filepath.Join(root, "state"))
+	if err != nil {
+		t.Fatalf("值在用户名位时应通过：%v", err)
+	}
+	if cfg.S3.AccessKey != "AK7" || cfg.S3.SecretKey != "SK7" {
+		t.Fatalf("用户名位的值没取到：%q / %q", cfg.S3.AccessKey, cfg.S3.SecretKey)
 	}
 }
 

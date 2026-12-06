@@ -35,10 +35,15 @@
 - 数据在 `{appdata}/xdrive`（壳给每个 App 的私有目录）；插件落点和端口也由壳决定；
 - **要切 S3 / COS**：把 `config.json` 放进数据目录（`apps/<app_id>/data/xdrive/config.json`），
   插件在没有 `-config` 时会读它——**不用改 manifest**（公开的 manifest args 里永远不该出现凭据）。
-- **密钥推荐放 Windows 凭据管理器**：`config.json` 里只写 `s3.cred_target`（通用凭据的目标名），
-  插件启动时用 `CredReadW` 取（用户名 = SecretId，密码 = SecretKey；也容忍密码是
-  `{"SecretId":…,"SecretKey":…}` 的 JSON）。密钥不落文件、不进 argv/环境变量、不进日志；
+- **密钥推荐放 Windows 凭据管理器**：`config.json` 里只写 `s3.cred_target`（通用凭据的目标名）。
+  两种存法都认：
+  - **成对**：用户名 = SecretId、密码 = SecretKey（密码是 `{"SecretId":…,"SecretKey":…}` 的 JSON 也认）；
+  - **分开**：`cred_target` 是 SecretId 那条、`cred_secret_target` 是 SecretKey 那条
+    （单值条目取密码位，空则退回用户名位——本机就是这种存法）。
+
+  插件启动时用 `CredReadW` 取；密钥不落文件、不进 argv/环境变量、不进日志；
   读不到就报错启动失败，**不静默回落成空密钥**。本仓从不读 `D:\xiaozhai.dev\qcloud\cred\`。
+  环境变量等价写法：`XDRIVE_S3_CRED_TARGET` / `XDRIVE_S3_CRED_SECRET_TARGET`。
 
 ## 安全边界
 

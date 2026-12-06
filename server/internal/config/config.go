@@ -50,10 +50,13 @@ type S3Config struct {
 	PathStyle bool   `json:"path_style"`
 	AccessKey string `json:"access_key"`
 	SecretKey string `json:"secret_key"`
-	// CredTarget = Windows 凭据管理器里的「通用凭据」目标名（插件形态推荐）：
-	// AK/SK 不写进 config，运行时用 CredReadW 取（用户名 = SecretId，密码 = SecretKey）。
-	// 密钥不落文件、不进 argv/环境变量、不进日志；本仓也从不读 D:\xiaozhai.dev\qcloud\cred\。
+	// CredTarget = Windows 凭据管理器里的「通用凭据」目标名（插件形态推荐）。
+	// 两种存法都认：
+	//   - 成对存：用户名 = SecretId，密码 = SecretKey（或密码是 {"SecretId":…,"SecretKey":…}）；
+	//   - 分开存：CredTarget 是 SecretId 那条、CredSecretTarget 是 SecretKey 那条（本机既有存法）。
 	CredTarget string `json:"cred_target"`
+	// CredSecretTarget：SecretKey 单独一条凭据时的目标名（与 CredTarget 成对使用）。
+	CredSecretTarget string `json:"cred_secret_target"`
 }
 
 // AuthConfig 是鉴权配置。
@@ -210,12 +213,33 @@ func (c *Config) resolveS3Credentials() error {
 		return nil
 	}
 	target := strings.TrimSpace(c.S3.CredTarget)
+	secretTarget := strings.TrimSpace(c.S3.CredSecretTarget)
 	if target == "" {
 		return nil // 交给 Validate 报「access_key / secret_key 必填」
 	}
 	if c.S3.AccessKey != "" || c.S3.SecretKey != "" {
 		return errors.New("config: s3.cred_target 不能和 s3.access_key / s3.secret_key 混用")
 	}
+
+	// 分开存（本机既有存法）：两条凭据各存一个值。
+	if secretTarget != "" {
+		ak, err := readSingleValueCredential(target)
+		if err != nil {
+			return fmt.Errorf("config: 读取 SecretId 凭据 %q 失败：%w", target, err)
+		}
+		sk, err := readSingleValueCredential(secretTarget)
+		if err != nil {
+			return fmt.Errorf("config: 读取 SecretKey 凭据 %q 失败：%w", secretTarget, err)
+		}
+		if ak == "" || sk == "" {
+			return fmt.Errorf("config: 凭据 %q / %q 里有一个是空的", target, secretTarget)
+		}
+		c.S3.AccessKey = ak
+		c.S3.SecretKey = sk
+		return nil
+	}
+
+	// 成对存：用户名 = SecretId、密码 = SecretKey（或密码是 JSON）。
 	user, pass, err := readCredential(target)
 	if err != nil {
 		return fmt.Errorf("config: 读取系统凭据 %q 失败（Windows 凭据管理器 → 通用凭据）：%w", target, err)
@@ -227,6 +251,19 @@ func (c *Config) resolveS3Credentials() error {
 	c.S3.AccessKey = ak
 	c.S3.SecretKey = sk
 	return nil
+}
+
+// readSingleValueCredential 读「一个值」的凭据：密码位优先，空则退回用户名位
+// （不同工具写单值时放的位置不一样，两个位置都看过再判空）。
+func readSingleValueCredential(target string) (string, error) {
+	user, pass, err := readCredential(target)
+	if err != nil {
+		return "", err
+	}
+	if v := strings.TrimSpace(pass); v != "" {
+		return v, nil
+	}
+	return strings.TrimSpace(user), nil
 }
 
 // splitCredential 容忍两种存法：
@@ -344,6 +381,7 @@ func applyEnv(cfg *Config) {
 	setStr("XDRIVE_S3_ACCESS_KEY", &cfg.S3.AccessKey)
 	setStr("XDRIVE_S3_SECRET_KEY", &cfg.S3.SecretKey)
 	setStr("XDRIVE_S3_CRED_TARGET", &cfg.S3.CredTarget)
+	setStr("XDRIVE_S3_CRED_SECRET_TARGET", &cfg.S3.CredSecretTarget)
 	setStr("XDRIVE_PASSWORD_SHA256", &cfg.Auth.PasswordSHA256)
 	setStr("XDRIVE_SESSION_SECRET", &cfg.Auth.SessionSecret)
 	// 壳会话（XShell v0.7）：由壳在启动子进程时注入，公钥不是秘密（私钥只在壳内存）。
