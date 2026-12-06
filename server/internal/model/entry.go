@@ -75,9 +75,12 @@ func Root() Entry {
 }
 
 // FormatTime 输出 RFC3339、UTC、秒精度（契约要求）。
+//
+// 零值 = 「不知道修改时间」（典型：S3/COS 的虚拟目录没有 Last-Modified），
+// 输出空串而不是 1970-01-01——前端见到空串显示「—」，不会把人骗到 1970 年。
 func FormatTime(t time.Time) string {
 	if t.IsZero() {
-		return "1970-01-01T00:00:00Z"
+		return ""
 	}
 	return t.UTC().Truncate(time.Second).Format(time.RFC3339)
 }

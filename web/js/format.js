@@ -62,7 +62,9 @@
 
   function dateTime(iso) {
     var d = parseDate(iso);
-    if (!d) return "—";
+    // 零值（1970-01-01T00:00:00Z）= 服务端不知道修改时间（典型：S3/COS 虚拟目录），
+    // 显示「—」而不是把人骗到 1970 年。旧版插件还会返回这个占位值，这里兜住。
+    if (!d || d.getTime() === 0) return "—";
     return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()) +
       " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
   }
@@ -78,7 +80,7 @@
   /** 相对时间：刚刚 / 5 分钟前 / 3 小时前 / 昨天 14:05 / 3 天前 / 2025-01-08。 */
   function relative(iso, now) {
     var d = parseDate(iso);
-    if (!d) return "—";
+    if (!d || d.getTime() === 0) return "—";
     var ref = now ? new Date(now) : new Date();
     var diff = ref.getTime() - d.getTime();
     if (diff < 0) diff = 0;

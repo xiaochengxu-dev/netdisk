@@ -21,7 +21,8 @@ var (
 	// 0.3.4：凭据支持「分成两条」的存法（cred_secret_target）。
 	// 0.3.5：凭据体按裸 UTF-8 解（本机就是 36/32 字节明文）；此前误按 UTF-16 解 →
 	// COS 回 InvalidAccessKeyId。
-	Version = "0.3.5"
+	// 0.3.6：`mtime` 空串 = 不知道（S3/COS 虚拟目录），不再回 1970-01-01。
+	Version = "0.3.6"
 	// BuildID 构建号，发布流水线注入；本地默认 dev。
 	BuildID = "dev"
 	// Commit 提交短哈希，发布流水线注入。
