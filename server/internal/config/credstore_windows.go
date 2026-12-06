@@ -4,6 +4,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"syscall"
 	"unicode/utf16"
 	"unsafe"
@@ -77,29 +78,36 @@ func utf16PtrToString(p *uint16) string {
 	return string(utf16.Decode(out))
 }
 
-// decodeCredBlob：凭据体可能是 UTF-16LE（PowerShell 写入的常见形态），也可能是原始 UTF-8。
+// decodeCredBlob：凭据体可能是**裸 UTF-8**（大多数工具，含本机的 cos-secret-id/-key：
+// 36 / 32 字节），也可能是 UTF-16LE（PowerShell 的 SecureString 路线）。
+//
+// 不能「先按 UTF-16 解、失败再试 UTF-8」：ASCII 密钥长度恰好是偶数，会被 UTF-16 解成乱码
+// 却不报错（2026-12-06 实测：COS 直接回 InvalidAccessKeyId）。这里用「奇数位是否大面积是 0」
+// 判断 UTF-16LE，其余一律当原始字节。
 func decodeCredBlob(b []byte) string {
 	if len(b) == 0 {
 		return ""
 	}
-	if len(b)%2 == 0 {
+	if looksUTF16LE(b) {
 		u := make([]uint16, 0, len(b)/2)
 		for i := 0; i < len(b); i += 2 {
 			u = append(u, uint16(b[i])|uint16(b[i+1])<<8)
 		}
-		s := string(utf16.Decode(u))
-		if s != "" && !containsNUL(s) {
-			return s
-		}
+		return strings.TrimRight(string(utf16.Decode(u)), "\x00")
 	}
-	return string(b)
+	return strings.TrimRight(string(b), "\x00")
 }
 
-func containsNUL(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] == 0 {
-			return true
+// looksUTF16LE：偶数长度，且过半的奇数位是 0（ASCII 文本的 UTF-16LE 特征）。
+func looksUTF16LE(b []byte) bool {
+	if len(b) < 2 || len(b)%2 != 0 {
+		return false
+	}
+	zeros := 0
+	for i := 1; i < len(b); i += 2 {
+		if b[i] == 0 {
+			zeros++
 		}
 	}
-	return false
+	return zeros*2 >= len(b)/2
 }
