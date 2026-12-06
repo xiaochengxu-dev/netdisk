@@ -226,12 +226,28 @@
             } },
           { label: "保存并重启插件", variant: "primary", onClick: function () {
               var driver = driverSel.value;
+              // 注意：保存成功后要在这里就发起重启。对话框关闭会先触发 onClose -> finish(null)，
+              // 把返回给菜单回调的值覆盖掉（2026-12-06 踩过：PUT 成功但重启没跑）。
               return XD.api.saveStorage({
                 driver: driver,
                 bucket: bucketInput.value.trim(),
                 region: regionInput.value.trim(),
                 endpoint: endpointInput.value.trim(),
                 pathStyle: false
+              }).then(function () {
+                if (!XD.service || !XD.service.supported()) {
+                  toast("已保存，请重启插件生效", { type: "info" });
+                  return null;
+                }
+                toast("已保存；正在重启插件…", { type: "info" });
+                return XD.service.stop()
+                  .then(function () { return XD.service.start(); })
+                  .then(function () { toast("插件已重启，新配置生效", { type: "success" }); })
+                  .catch(function (e) {
+                    toast("已保存，但重启失败：" + (XD.api.describe ? XD.api.describe(e) : e), { type: "error" });
+                  });
+              }).catch(function (e) {
+                toast("保存失败：" + (XD.api.describe ? XD.api.describe(e) : e), { type: "error" });
               }).then(function () { return finish({ saved: true }); });
             } }
         ]
@@ -381,22 +397,7 @@
           askStorage().then(function (r) {
             if (!r) return;
             if (r.local) { toast("已切回本地存储（重启插件后生效）", { type: "info" }); }
-            else if (r.saved) {
-              toast("已保存；正在重启插件…", { type: "info" });
-              // 走 service.js 那套封装（它负责 svc.list/install/start/stop 与错误文案），
-              // 而不是裸调 XD.host.call —— 之前裸调没有到达壳（审计里没有 svc.stop）。
-              var svcApi = XD.service;
-              if (svcApi && svcApi.supported()) {
-                svcApi.stop()
-                  .then(function () { return svcApi.start(); })
-                  .then(function () { toast("插件已重启，新配置生效", { type: "success" }); })
-                  .catch(function (e) {
-                    toast("保存成功，但重启失败：" + (XD.api.describe ? XD.api.describe(e) : e), { type: "error" });
-                  });
-              } else {
-                toast("保存成功，请重启插件生效", { type: "info" });
-              }
-            }
+            // 保存/重启已经在对话框里做完了（onClose 会覆盖回调值），这里不再重复动作。
           }).catch(function (e) { toast("保存失败：" + (XD.api && XD.api.describe ? XD.api.describe(e) : e), { type: "error" }); });
         }
       },
